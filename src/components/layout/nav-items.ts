@@ -40,7 +40,6 @@ export const adminNav: NavItem[] = [
     label: "Ahorros y mora",
     icon: Wallet,
     description: "Matriz mensual de pagos",
-    soon: true,
   },
   {
     href: "/admin/polla",
@@ -90,7 +89,6 @@ export const socioNav: NavItem[] = [
     label: "Mis ahorros",
     icon: Wallet,
     description: "Cuotas pagadas y pendientes",
-    soon: true,
   },
   {
     href: "/mi/prestamos",
@@ -127,7 +125,6 @@ export const adminFooterNav: NavItem[] = [
     label: "Configuración",
     icon: Settings,
     description: "Parámetros del periodo y usuarios",
-    soon: true,
   },
   {
     href: "/admin/auditoria",
@@ -141,7 +138,6 @@ export const adminFooterNav: NavItem[] = [
     label: "Administradores",
     icon: Percent,
     description: "Máximo 3 administradores",
-    soon: true,
   },
 ];
 

@@ -1,33 +1,66 @@
-import { diasDeAtraso } from "@/lib/periods";
+import { differenceInCalendarDays, parseISO } from "date-fns";
 
-export type ConfiguracionMora = {
+/**
+ * Regla de mora del periodo. Los valores salen de `configuracion_periodo`
+ * y el administrador puede sobrescribir el monto final de cada cuota.
+ */
+export type ReglaMora = {
   moraBase: number;
   moraDiasBase: number;
   moraPorDia: number;
 };
 
+export type MoraSugerida = {
+  diasAtraso: number;
+  monto: number;
+};
+
+export const REGLA_MORA_DEFECTO: ReglaMora = {
+  moraBase: 5_000,
+  moraDiasBase: 3,
+  moraPorDia: 1_000,
+};
+
+function fechaValida(fecha: string): boolean {
+  return !Number.isNaN(parseISO(fecha).getTime());
+}
+
+/** Días calendario de atraso; nunca negativo. */
+export function calcularDiasAtraso(fechaLimite: string, fechaPago: string): number {
+  if (!fechaValida(fechaLimite) || !fechaValida(fechaPago)) return 0;
+
+  return Math.max(0, differenceInCalendarDays(parseISO(fechaPago), parseISO(fechaLimite)));
+}
+
 /**
- * Calcula la mora sugerida sobre el ahorro.
+ * Mora sugerida solo sobre el ahorro:
+ * - Hasta la fecha límite: $0.
+ * - Dentro de los días de gracia: mora base.
+ * - Después: mora base + mora por día por cada día extra.
  *
- * Regla del negocio:
- * - Hasta el día de pago: $0.
- * - Dentro de los días base de gracia después del vencimiento: mora base.
- * - Cada día adicional: mora base + moraPorDia por día.
- *
- * Con los valores por defecto (día 20, base $5.000, 3 días de gracia, $1.000/día):
- * paga el 21, 22 o 23 -> $5.000; el 24 -> $6.000; el 25 -> $7.000; el 30 -> $12.000.
+ * Con los valores por defecto y pago el día 24 (límite 20): $6.000.
  */
-export function calcularMoraSugerida(
+export function sugerirMora(
   fechaLimite: string,
-  fechaPago: string | null | undefined,
-  config: ConfiguracionMora,
-): number {
-  if (!fechaPago) return 0;
+  fechaPago: string,
+  regla: ReglaMora = REGLA_MORA_DEFECTO,
+): MoraSugerida {
+  const diasAtraso = calcularDiasAtraso(fechaLimite, fechaPago);
 
-  const diasAtraso = diasDeAtraso(fechaLimite, fechaPago);
+  if (diasAtraso <= 0) {
+    return { diasAtraso: 0, monto: 0 };
+  }
 
-  if (diasAtraso <= 0) return 0;
-  if (diasAtraso <= config.moraDiasBase) return config.moraBase;
+  const base = Math.max(0, Math.trunc(regla.moraBase));
+  const diasBase = Math.max(0, Math.trunc(regla.moraDiasBase));
+  const porDia = Math.max(0, Math.trunc(regla.moraPorDia));
 
-  return config.moraBase + (diasAtraso - config.moraDiasBase) * config.moraPorDia;
+  if (diasAtraso <= diasBase) {
+    return { diasAtraso, monto: base };
+  }
+
+  return {
+    diasAtraso,
+    monto: base + porDia * (diasAtraso - diasBase),
+  };
 }

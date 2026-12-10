@@ -79,7 +79,7 @@ La base definitiva es **Supabase PostgreSQL**. Las tablas se crean con Drizzle, 
 3. Copiar el **session pooler** o la conexión directa (5432) en `DIRECT_URL`.
 4. `npm run db:migrate` y `npm run db:seed`.
 
-El cliente de base de datos usa `prepare: false`, requerido por el pooler. No hay RLS de Supabase: la autenticación es Better Auth y el aislamiento por socio se aplica en el servidor.
+El cliente de base de datos usa `pg.Pool` (node-postgres). Se cambió desde postgres.js porque el transaction pooler de Supabase en el puerto 6543 se bloquea cuando postgres.js encola consultas concurrentes; `pg` las maneja sin problema. No hay RLS de Supabase: la autenticación es Better Auth y el aislamiento por socio se aplica en el servidor.
 
 ## Scripts
 

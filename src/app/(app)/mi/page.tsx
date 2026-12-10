@@ -1,5 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 import {
+  AlertTriangle,
   ArrowRight,
   CalendarDays,
   CircleDollarSign,
@@ -23,6 +24,8 @@ import { cargarPeriodoSeleccionado } from "@/lib/periodo-seleccionado";
 import { MESES_PERIODO } from "@/lib/periods";
 import { requireSocio } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { type EstadoCuota, ETIQUETA_ESTADO } from "@/modules/ahorros/domain/estado-cuota";
+import { cargarMisAhorros } from "@/modules/ahorros/queries";
 
 export const metadata: Metadata = {
   title: "Mi resumen",
@@ -60,6 +63,27 @@ export default async function MiPage({ searchParams }: MiPageProps) {
     : undefined;
 
   const modulos = socioNav.filter((item) => item.href !== "/mi");
+
+  const { socio: ahorros } =
+    periodoActivo && session.user.socioId
+      ? await cargarMisAhorros(periodoActivo.id, session.user.socioId)
+      : { socio: null };
+
+  const ahorroAcumulado = ahorros?.totalAhorrado ?? 0;
+  const ahorroEsperado = ahorros?.totalEsperado ?? 0;
+  const moraPendiente = ahorros?.totalMoraPendiente ?? 0;
+  const cuotasPagadas = ahorros?.cuotasPagadas ?? 0;
+  const totalCuotas = ahorros?.cuotas.length ?? MESES_PERIODO.length;
+  const avance = totalCuotas > 0 ? Math.round((cuotasPagadas / totalCuotas) * 100) : 0;
+
+  const ESTILO_MES: Record<EstadoCuota, string> = {
+    a_tiempo: "border-state-ontime/50 bg-state-ontime/15 text-foreground",
+    con_mora: "border-state-late/50 bg-state-late/15 text-foreground",
+    parcial: "border-state-partial/50 bg-state-partial/15 text-foreground",
+    pendiente: "border-state-unpaid/50 bg-state-unpaid/15 text-foreground",
+    programada: "border-border bg-background/60 text-foreground/70",
+    retirado: "border-state-retired/50 bg-state-retired/15 text-foreground/70",
+  };
 
   return (
     <div>
@@ -111,15 +135,20 @@ export default async function MiPage({ searchParams }: MiPageProps) {
             />
             <StatCard
               label="Ahorro acumulado"
-              value={formatCOP(0)}
-              hint="Aún no hay pagos registrados"
+              value={formatCOP(ahorroAcumulado)}
+              hint={
+                ahorroEsperado > 0
+                  ? `de ${formatCOP(ahorroEsperado)} del periodo`
+                  : "Aún no hay pagos registrados"
+              }
               icon={Wallet}
             />
             <StatCard
-              label="Mora acumulada"
-              value={formatCOP(0)}
-              hint="Sin cuotas vencidas"
+              label="Mora pendiente"
+              value={formatCOP(moraPendiente)}
+              hint={moraPendiente > 0 ? "Revísala en Mis ahorros" : "Sin mora pendiente"}
               icon={Scale}
+              tone={moraPendiente > 0 ? "clay" : "default"}
             />
           </div>
 
@@ -132,35 +161,70 @@ export default async function MiPage({ searchParams }: MiPageProps) {
                     12 cuotas de diciembre a noviembre
                   </p>
                 </div>
-                <span className="money text-sm font-medium">0 de 12 cuotas</span>
+                <span className="money text-sm font-medium">
+                  {cuotasPagadas} de {totalCuotas} cuotas
+                </span>
               </div>
 
               <div
                 role="progressbar"
                 aria-valuemin={0}
-                aria-valuemax={12}
-                aria-valuenow={0}
+                aria-valuemax={100}
+                aria-valuenow={avance}
                 aria-label="Cuotas pagadas del periodo"
                 className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted"
               >
-                <div className="h-full w-0 rounded-full bg-primary transition-all" />
+                <div
+                  className="h-full rounded-full bg-primary transition-all"
+                  style={{ width: `${avance}%` }}
+                />
               </div>
 
               <div className="mt-4 grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-6">
-                {MESES_PERIODO.map((mes) => (
-                  <div
-                    key={mes}
-                    className={cn(
-                      "rounded-lg border border-border bg-background/60 px-2 py-2 text-center",
-                      mes === "Diciembre" && "border-primary/30 bg-primary/5",
-                    )}
-                  >
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      {mes.slice(0, 3)}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-foreground/70">Pendiente</p>
-                  </div>
-                ))}
+                {MESES_PERIODO.map((mes, indice) => {
+                  const cuota = ahorros?.cuotas[indice];
+
+                  return (
+                    <div
+                      key={mes}
+                      className={cn(
+                        "rounded-lg border px-2 py-2 text-center",
+                        cuota
+                          ? ESTILO_MES[cuota.estado]
+                          : "border-border bg-background/60 text-foreground/70",
+                      )}
+                    >
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        {mes.slice(0, 3)}
+                      </p>
+                      <p className="mt-0.5 text-[11px]">
+                        {cuota ? ETIQUETA_ESTADO[cuota.estado] : "Pendiente"}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {ahorros && (
+                  <>
+                    <Badge variant="outline" className="gap-1">
+                      <Wallet className="size-3" />
+                      {formatCOP(ahorros.saldoPendiente)} por pagar
+                    </Badge>
+                    <Badge variant="outline" className="gap-1">
+                      <AlertTriangle className="size-3" />
+                      {ahorros.cuotasVencidas} vencida(s)
+                    </Badge>
+                    <LinkButton
+                      href={`/mi/ahorros?periodo=${periodoActivo?.id ?? ""}`}
+                      variant="outline"
+                      className="ml-auto h-8"
+                    >
+                      Ver detalle
+                    </LinkButton>
+                  </>
+                )}
               </div>
 
               <div className="mt-4 flex items-start gap-2 rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">

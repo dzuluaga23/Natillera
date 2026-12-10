@@ -51,13 +51,14 @@ export function LoginForm() {
 
     const session = await authClient.getSession();
     const rol = session.data?.user.role;
+    const debeCambiar = session.data?.user.mustChangePassword;
     toast.success("Bienvenido de vuelta");
     // Navegación completa para que el servidor lea la cookie de sesión recién creada.
-    window.location.assign(rutaInicio(rol));
+    window.location.assign(debeCambiar ? "/cambiar-clave" : rutaInicio(rol));
   }
 
   return (
-    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+    <form method="post" onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
       <div className="space-y-1.5">
         <Label htmlFor="username">Usuario</Label>
         <Input

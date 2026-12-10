@@ -15,6 +15,13 @@
       "when": 1795661177399,
       "tag": "0001_cynical_centennial",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795806808221,
+      "tag": "0002_slim_maria_hill",
+      "breakpoints": true
     }
   ]
 }

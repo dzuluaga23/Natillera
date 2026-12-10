@@ -8,11 +8,25 @@ export async function getSession(): Promise<Session> {
   return auth.api.getSession({ headers: await headers() });
 }
 
-export async function requireSession(): Promise<NonNullable<Session>> {
+/**
+ * Exige sesión pero no obliga a cambiar la contraseña.
+ * La usa la pantalla de cambio obligatorio para no entrar en un ciclo.
+ */
+export async function requireSessionBase(): Promise<NonNullable<Session>> {
   const session = await getSession();
 
   if (!session) {
     redirect("/login");
+  }
+
+  return session;
+}
+
+export async function requireSession(): Promise<NonNullable<Session>> {
+  const session = await requireSessionBase();
+
+  if (session.user.mustChangePassword) {
+    redirect("/cambiar-clave");
   }
 
   return session;

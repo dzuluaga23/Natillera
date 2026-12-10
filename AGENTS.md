@@ -22,25 +22,29 @@ Aplicación web **mobile-first**, en **español**, para administrar una natiller
 
 ## 2. Estado actual
 
-**Sprint 0 completado y base de datos en Supabase.** Existe:
+**Sprint 1 completado y base de datos en Supabase.** Existe:
 
 - Esquema de base de datos y migraciones aplicadas en **Supabase PostgreSQL**.
-- Semilla demo idempotente con 2 periodos, 25 socios y 2 usuarios.
-- Better Auth con usuario/contraseña (sin registro público).
-- Shell responsive, login, panel admin, resumen de socio y páginas "Pronto" para cada módulo pendiente.
+- Semilla demo idempotente con 2 periodos, 25 socios, 2 usuarios y ahorros/pagos/moras de ejemplo.
+- Better Auth con usuario/contraseña (sin registro público), cambio obligatorio de contraseña temporal.
+- Shell responsive, login, panel admin con métricas/alertas reales y resumen de socio con sus ahorros.
 - **Padrón de polla 00–99** con validación de formato y unicidad, semilla con números dispersos y vistas para admin y socio.
 - **CRUD de socios del periodo** con selector de número, retiro, baja lógica y auditoría de cada cambio.
+- **Matriz de ahorros y mora** editable por cuota, con pagos, mora sugerida/override, estados y totales.
+- **Configuración editable del periodo** (cuota, mora, polla, días de pago) y cambio de estado con confirmación.
+- **Gestión de administradores y accesos de socios** (máx. 3 admins, mínimo 1, contraseñas temporales).
+- Vistas de socio de solo lectura para ahorros y mora.
 - Página `/design` con paleta, tipografía y componentes.
-- Pruebas unitarias de dinero, periodos, mora y números de polla + smoke tests E2E.
+- Pruebas unitarias de dinero, periodos, mora y números de polla + E2E de login, permisos, socios, polla, ahorros, configuración y administradores.
 - CI de GitHub Actions y documentación.
 
 Los módulos aún no implementados están marcados con `soon: true` en `src/components/layout/nav-items.ts`.
 
-| Sprint | Alcance                                              | Estado      |
-| ------ | ---------------------------------------------------- | ----------- |
-| 0      | Fundaciones                                          | ✅          |
-| 1      | Socios, configuración, ahorros/mora, administradores | 🔄 en curso |
-| 2      | Polla (sorteos) y rifas                              | ⏳          |
+| Sprint | Alcance                                              | Estado |
+| ------ | ---------------------------------------------------- | ------ |
+| 0      | Fundaciones                                          | ✅     |
+| 1      | Socios, configuración, ahorros/mora, administradores | ✅     |
+| 2      | Polla (sorteos) y rifas                              | ⏳     |
 | 3      | Préstamos y banco/conciliación                       | ⏳          |
 | 4      | Liquidación, PDF, auditoría, exportaciones           | ⏳          |
 
@@ -49,7 +53,7 @@ Los módulos aún no implementados están marcados con `soon: true` en `src/comp
 - **Next.js 15.5** con App Router, React 19, TypeScript estricto, carpeta `src/`.
 - **Tailwind CSS v4** con tokens en `src/app/globals.css`.
 - **shadcn/ui** con registro `base-nova` y **Base UI** (`@base-ui/react`), **no Radix**.
-- **Drizzle ORM** + `postgres` (postgres.js). Migraciones en `drizzle/`.
+- **Drizzle ORM** + `pg` (node-postgres) sobre Supabase PostgreSQL. Migraciones en `drizzle/`.
 - **Better Auth** con plugin `username`; `emailAndPassword.disableSignUp = true`.
 - **TanStack Query** para datos de cliente, **TanStack Table** para grillas, **React Hook Form + Zod** para formularios, **Zustand** reservado para el editor de matrices.
 - **Biome** reemplaza a ESLint/Prettier.
@@ -80,7 +84,7 @@ Antes de cerrar cualquier tarea: `npm run lint && npm run typecheck && npm run t
 - `DATABASE_URL` = **transaction pooler** (puerto 6543, usuario `postgres.<ref>`) para la app.
 - `DIRECT_URL` = **session pooler** (puerto 5432, mismo host del pooler) para migraciones. Evita la conexión directa `db.<ref>.supabase.co`, que en este equipo es solo IPv6.
 - `.env.local` contiene las cadenas completas y también `BETTER_AUTH_SECRET`, URLs y credenciales de la semilla. No se versiona.
-- El cliente usa `prepare: false`, necesario para el pooler.
+- El cliente usa `pg.Pool` (node-postgres). Se cambió desde postgres.js porque el transaction pooler de Supabase (6543) se bloquea cuando postgres.js encola varias consultas concurrentes en una misma conexión; `pg` maneja esa cola correctamente.
 - **No hay RLS de Supabase**: la autenticación es Better Auth y el aislamiento por socio se aplica en el servidor.
 - Un PostgreSQL local solo se usa como respaldo si Supabase no está disponible; no es la fuente de verdad.
 - **Nunca** versionar `.env.local` ni secretos. `.env.example` solo lleva placeholders.
@@ -214,14 +218,13 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 - Windows: las rutas con paréntesis (`(app)`, `(auth)`) requieren comillas al usar comandos de shell.
 - **No ejecutar `npm run build` con el servidor de desarrollo activo**: ambos escriben en `.next` y en Windows se corrompe el manifiesto de desarrollo. Detener `npm run dev`, borrar `.next` y reiniciar.
 - Si `npm run test:e2e` falla por navegadores faltantes: `npx playwright install chromium`.
+- **No volver a postgres.js** mientras la app use el transaction pooler de Supabase (6543): encola consultas concurrentes en una conexión y el pooler las bloquea hasta ~2 minutos. Usar `pg.Pool` (`src/db/index.ts`), que maneja la cola correctamente.
 
-## 12. Siguiente paso (Sprint 1)
+## 12. Siguiente paso (Sprint 2)
 
-Hecho ya en este bloque: padrón de polla 00–99 (dominio, `CHECK` en base, semilla dispersa, vistas de admin y socio, tests) y CRUD de socios del periodo con selector de número, retiro y baja lógica. Falta:
+Sprint 1 implementado: padrón de polla 00–99, CRUD de socios, configuración editable del periodo, matriz de ahorros con pagos y mora sugerida/override, gestión de administradores y accesos de socios, cambio obligatorio de contraseña, alertas reales del panel y vistas de solo lectura del socio. Pendiente para el próximo bloque:
 
 1. Restauración de socios desde la papelera y eliminación global del registro.
-2. Configuración del periodo editable.
-3. Matriz de ahorros editable con pagos, mora sugerida/override y estados.
-4. Gestión de administradores y usuarios (máx. 3 admins, mínimo 1, contraseña temporal).
-5. Alertas del panel admin conectadas a datos reales.
-6. Pruebas de reglas de mora y permisos, y revisión con el usuario antes de seguir.
+2. Polla (sorteos) y rifas.
+3. Préstamos y banco/conciliación.
+4. Liquidación, PDF, auditoría y exportaciones.

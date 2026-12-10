@@ -32,7 +32,7 @@ export default async function LoginPage() {
   const session = await getSession();
 
   if (session) {
-    redirect(rutaInicio(session.user.role));
+    redirect(session.user.mustChangePassword ? "/cambiar-clave" : rutaInicio(session.user.role));
   }
 
   return (

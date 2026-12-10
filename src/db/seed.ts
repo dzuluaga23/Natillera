@@ -168,6 +168,145 @@ async function main() {
     console.log(`  · ${NOMBRES_DEMO.length} socios asegurados con 25 de los 100 números`);
   }
 
+  /** Suma días a una fecha ISO corta sin depender de la zona horaria. */
+  function sumarDias(fecha: string, dias: number): string {
+    const valor = new Date(`${fecha}T12:00:00Z`);
+    valor.setUTCDate(valor.getUTCDate() + dias);
+    return valor.toISOString().slice(0, 10);
+  }
+
+  /**
+   * Siembra cuotas, pagos y moras demo de forma idempotente.
+   * El periodo anterior queda con historia completa; el activo con pagos adelantados.
+   */
+  async function sembrarAhorros(periodoId: string, anioInicio: number, esAnterior: boolean) {
+    const meses = calcularPeriodo(anioInicio, 20).meses;
+    const asignaciones = await db
+      .select({
+        socioId: schema.periodoSocios.socioId,
+        numeroPolla: schema.periodoSocios.numeroPolla,
+        estado: schema.periodoSocios.estado,
+      })
+      .from(schema.periodoSocios)
+      .where(
+        and(eq(schema.periodoSocios.periodoId, periodoId), isNull(schema.periodoSocios.deletedAt)),
+      )
+      .orderBy(schema.periodoSocios.numeroPolla);
+
+    const numerosRetirados = new Set(["16", "85"]);
+    let cuotasCreadas = 0;
+    let pagosCreados = 0;
+    let morasCreadas = 0;
+
+    for (const [indice, asignacion] of asignaciones.entries()) {
+      const esRetirado = esAnterior && numerosRetirados.has(asignacion.numeroPolla);
+
+      if (esRetirado && asignacion.estado !== "retirado") {
+        await db
+          .update(schema.periodoSocios)
+          .set({
+            estado: "retirado",
+            fechaRetiro: "2026-06-30",
+            motivoRetiro: "Se retiró a mitad de periodo (demo)",
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(schema.periodoSocios.periodoId, periodoId),
+              eq(schema.periodoSocios.socioId, asignacion.socioId),
+            ),
+          );
+      }
+
+      for (const mes of meses) {
+        const [cuotaExistente] = await db
+          .select({ id: schema.cuotas.id })
+          .from(schema.cuotas)
+          .where(
+            and(
+              eq(schema.cuotas.periodoId, periodoId),
+              eq(schema.cuotas.socioId, asignacion.socioId),
+              eq(schema.cuotas.mes, mes.indice),
+              isNull(schema.cuotas.deletedAt),
+            ),
+          )
+          .limit(1);
+
+        let cuotaId = cuotaExistente?.id;
+
+        if (!cuotaId) {
+          const [creada] = await db
+            .insert(schema.cuotas)
+            .values({
+              periodoId,
+              socioId: asignacion.socioId,
+              mes: mes.indice,
+              fechaLimite: mes.fechaLimite,
+              valorAhorro: CUOTA_AHORRO_DEMO,
+              valorPolla: 10_000,
+            })
+            .returning({ id: schema.cuotas.id });
+
+          cuotaId = creada.id;
+          cuotasCreadas += 1;
+        }
+
+        const [pagoExistente] = await db
+          .select({ id: schema.pagos.id })
+          .from(schema.pagos)
+          .where(
+            and(
+              eq(schema.pagos.cuotaId, cuotaId),
+              eq(schema.pagos.concepto, "ahorro"),
+              isNull(schema.pagos.deletedAt),
+            ),
+          )
+          .limit(1);
+
+        if (pagoExistente) continue;
+
+        const pagaEsteMes = esAnterior
+          ? (!esRetirado || mes.indice <= 6) && !(indice % 9 === 4 && mes.indice >= 10)
+          : mes.indice === 1;
+
+        if (!pagaEsteMes) continue;
+
+        const pagaTarde = esAnterior && (indice * 12 + mes.indice) % 17 === 0;
+        const fechaPago = esAnterior
+          ? sumarDias(mes.fechaLimite, pagaTarde ? 4 : -2)
+          : sumarDias(mes.fechaLimite, -25);
+
+        await db.insert(schema.pagos).values({
+          periodoId,
+          socioId: asignacion.socioId,
+          cuotaId,
+          concepto: "ahorro",
+          monto: CUOTA_AHORRO_DEMO,
+          fechaPago,
+          nota: esAnterior ? null : "Pago adelantado antes de iniciar el periodo (demo)",
+        });
+
+        pagosCreados += 1;
+
+        if (pagaTarde) {
+          await db.insert(schema.moras).values({
+            cuotaId,
+            diasAtraso: 4,
+            montoSugerido: 6_000,
+            montoFinal: 6_000,
+            pagada: true,
+          });
+
+          morasCreadas += 1;
+        }
+      }
+    }
+
+    console.log(
+      `  · ahorros ${esAnterior ? "del periodo anterior" : "del periodo activo"}: ${cuotasCreadas} cuota(s), ${pagosCreados} pago(s), ${morasCreadas} mora(s) nuevas`,
+    );
+  }
+
   async function crearUsuario(credenciales: Credenciales) {
     const [existente] = await db
       .select()
@@ -212,6 +351,9 @@ async function main() {
 
   await asegurarSociosYAsignaciones(periodoAnterior.id);
   await asegurarSociosYAsignaciones(periodoActual.id);
+
+  await sembrarAhorros(periodoAnterior.id, 2025, true);
+  await sembrarAhorros(periodoActual.id, 2026, false);
 
   const [primerSocio] = await db
     .select({

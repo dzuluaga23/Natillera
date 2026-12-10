@@ -1,30 +1,31 @@
-import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import { getEnv } from "@/lib/env";
 import * as schema from "./schema";
 
 const globalForDb = globalThis as unknown as {
-  natilleraSql?: ReturnType<typeof postgres>;
-  natilleraDb?: PostgresJsDatabase<typeof schema>;
+  natilleraPool?: Pool;
+  natilleraDb?: NodePgDatabase<typeof schema>;
 };
 
-function createClient() {
+function createPool() {
   const { DATABASE_URL } = getEnv();
 
-  return postgres(DATABASE_URL, {
+  return new Pool({
+    connectionString: DATABASE_URL,
     max: process.env.NODE_ENV === "production" ? 10 : 5,
-    idle_timeout: 20,
-    connect_timeout: 10,
-    // Supabase recomienda prepare:false cuando se usa el pooler en transaction mode.
-    prepare: false,
+    idleTimeoutMillis: 20_000,
+    connectionTimeoutMillis: 10_000,
+    // Supabase usa pgbouncer en modo transaction. node-postgres envía
+    // sentencias sin nombre por defecto, así que no hace falta desactivar nada.
   });
 }
 
-const sql = globalForDb.natilleraSql ?? createClient();
+const pool = globalForDb.natilleraPool ?? createPool();
 
-export const db = globalForDb.natilleraDb ?? drizzle(sql, { schema });
+export const db = globalForDb.natilleraDb ?? drizzle(pool, { schema });
 
 if (process.env.NODE_ENV !== "production") {
-  globalForDb.natilleraSql = sql;
+  globalForDb.natilleraPool = pool;
   globalForDb.natilleraDb = db;
 }

@@ -1,36 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { type ConfiguracionMora, calcularMoraSugerida } from "./mora";
+import { calcularDiasAtraso, sugerirMora } from "./mora";
 
-const config: ConfiguracionMora = {
-  moraBase: 5_000,
-  moraDiasBase: 3,
-  moraPorDia: 1_000,
-};
+const REGLA = { moraBase: 5_000, moraDiasBase: 3, moraPorDia: 1_000 };
 
-describe("mora sugerida", () => {
-  it("no cobra mora si no hay pago registrado", () => {
-    expect(calcularMoraSugerida("2026-12-20", null, config)).toBe(0);
-    expect(calcularMoraSugerida("2026-12-20", undefined, config)).toBe(0);
+describe("calcularDiasAtraso", () => {
+  it("devuelve cero si paga antes o el mismo día", () => {
+    expect(calcularDiasAtraso("2026-12-20", "2026-12-18")).toBe(0);
+    expect(calcularDiasAtraso("2026-12-20", "2026-12-20")).toBe(0);
   });
 
-  it("no cobra mora si paga el día límite o antes", () => {
-    expect(calcularMoraSugerida("2026-12-20", "2026-12-20", config)).toBe(0);
-    expect(calcularMoraSugerida("2026-12-20", "2026-12-01", config)).toBe(0);
+  it("cuenta los días calendario de atraso", () => {
+    expect(calcularDiasAtraso("2026-12-20", "2026-12-21")).toBe(1);
+    expect(calcularDiasAtraso("2026-12-20", "2026-12-24")).toBe(4);
+    expect(calcularDiasAtraso("2026-12-20", "2026-12-30")).toBe(10);
+  });
+});
+
+describe("sugerirMora", () => {
+  it("no cobra mora hasta el día límite", () => {
+    expect(sugerirMora("2026-12-20", "2026-12-20", REGLA)).toEqual({
+      diasAtraso: 0,
+      monto: 0,
+    });
   });
 
   it("cobra la mora base durante los días de gracia", () => {
-    expect(calcularMoraSugerida("2026-12-20", "2026-12-21", config)).toBe(5_000);
-    expect(calcularMoraSugerida("2026-12-20", "2026-12-23", config)).toBe(5_000);
+    expect(sugerirMora("2026-12-20", "2026-12-21", REGLA).monto).toBe(5_000);
+    expect(sugerirMora("2026-12-20", "2026-12-23", REGLA).monto).toBe(5_000);
   });
 
-  it("suma la mora diaria después del periodo de gracia", () => {
-    expect(calcularMoraSugerida("2026-12-20", "2026-12-24", config)).toBe(6_000);
-    expect(calcularMoraSugerida("2026-12-20", "2026-12-30", config)).toBe(12_000);
+  it("suma la mora por día después de los días de gracia", () => {
+    expect(sugerirMora("2026-12-20", "2026-12-24", REGLA).monto).toBe(6_000);
+    expect(sugerirMora("2026-12-20", "2026-12-25", REGLA).monto).toBe(7_000);
+    expect(sugerirMora("2026-12-20", "2026-12-30", REGLA).monto).toBe(12_000);
   });
 
-  it("respeta una configuración distinta por periodo", () => {
-    const otra: ConfiguracionMora = { moraBase: 2_000, moraDiasBase: 0, moraPorDia: 500 };
+  it("respeta los parámetros personalizados del periodo", () => {
+    const regla = { moraBase: 8_000, moraDiasBase: 1, moraPorDia: 2_000 };
+    expect(sugerirMora("2026-12-20", "2026-12-21", regla).monto).toBe(8_000);
+    expect(sugerirMora("2026-12-20", "2026-12-24", regla).monto).toBe(8_000 + 2_000 * 3);
+  });
 
-    expect(calcularMoraSugerida("2026-12-20", "2026-12-21", otra)).toBe(2_500);
+  it("ignora fechas inválidas sin lanzar errores", () => {
+    expect(calcularDiasAtraso("no-es-fecha", "2026-12-24")).toBe(0);
+    expect(sugerirMora("2026-12-20", "no-es-fecha", REGLA).monto).toBe(0);
   });
 });

@@ -99,6 +99,107 @@ export const configuracionPeriodo = pgTable("configuracion_periodo", {
   deletedBy: text("deleted_by"),
 });
 
+/**
+ * Cuota esperada de un socio para un mes del periodo (1 = diciembre, 12 = noviembre).
+ * El administrador puede ajustar el valor y la fecha límite de cada mes.
+ */
+export const cuotas = pgTable(
+  "cuotas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    periodoId: uuid("periodo_id")
+      .notNull()
+      .references(() => periodos.id, { onDelete: "cascade" }),
+    socioId: uuid("socio_id")
+      .notNull()
+      .references(() => socios.id, { onDelete: "restrict" }),
+    mes: integer("mes").notNull(),
+    fechaLimite: date("fecha_limite", { mode: "string" }).notNull(),
+    valorAhorro: bigint("valor_ahorro", { mode: "number" }).notNull().default(0),
+    valorPolla: bigint("valor_polla", { mode: "number" }).notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
+  },
+  (table) => [
+    uniqueIndex("cuotas_periodo_socio_mes_uq")
+      .on(table.periodoId, table.socioId, table.mes)
+      .where(sql`${table.deletedAt} is null`),
+    index("cuotas_periodo_idx").on(table.periodoId),
+    index("cuotas_socio_idx").on(table.socioId),
+    check("cuotas_mes_rango", sql`${table.mes} between 1 and 12`),
+    check(
+      "cuotas_valores_no_negativos",
+      sql`${table.valorAhorro} >= 0 and ${table.valorPolla} >= 0`,
+    ),
+  ],
+);
+
+/** Pagos reales registrados por el administrador. */
+export const pagos = pgTable(
+  "pagos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    periodoId: uuid("periodo_id")
+      .notNull()
+      .references(() => periodos.id, { onDelete: "cascade" }),
+    socioId: uuid("socio_id")
+      .notNull()
+      .references(() => socios.id, { onDelete: "restrict" }),
+    cuotaId: uuid("cuota_id").references(() => cuotas.id, { onDelete: "set null" }),
+    /** ahorro | polla | mora | rifa | prestamo */
+    concepto: text("concepto").notNull().default("ahorro"),
+    monto: bigint("monto", { mode: "number" }).notNull(),
+    fechaPago: date("fecha_pago", { mode: "string" }).notNull(),
+    nota: text("nota"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
+  },
+  (table) => [
+    index("pagos_periodo_idx").on(table.periodoId),
+    index("pagos_socio_idx").on(table.socioId),
+    index("pagos_cuota_idx").on(table.cuotaId),
+    check("pagos_monto_positivo", sql`${table.monto} > 0`),
+    check(
+      "pagos_concepto_valido",
+      sql`${table.concepto} in ('ahorro', 'polla', 'mora', 'rifa', 'prestamo')`,
+    ),
+  ],
+);
+
+/**
+ * Mora calculada para una cuota. `montoSugerido` conserva lo que dijo la regla
+ * y `montoFinal` lo que el administrador decidió cobrar.
+ */
+export const moras = pgTable(
+  "moras",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    cuotaId: uuid("cuota_id")
+      .notNull()
+      .references(() => cuotas.id, { onDelete: "cascade" }),
+    diasAtraso: integer("dias_atraso").notNull().default(0),
+    montoSugerido: bigint("monto_sugerido", { mode: "number" }).notNull().default(0),
+    montoFinal: bigint("monto_final", { mode: "number" }).notNull().default(0),
+    pagada: boolean("pagada").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
+  },
+  (table) => [
+    uniqueIndex("moras_cuota_uq").on(table.cuotaId).where(sql`${table.deletedAt} is null`),
+    index("moras_cuota_idx").on(table.cuotaId),
+    check(
+      "moras_valores_no_negativos",
+      sql`${table.diasAtraso} >= 0 and ${table.montoSugerido} >= 0 and ${table.montoFinal} >= 0`,
+    ),
+  ],
+);
+
 export const auditoria = pgTable(
   "auditoria",
   {
@@ -201,4 +302,7 @@ export type Socio = typeof socios.$inferSelect;
 export type Periodo = typeof periodos.$inferSelect;
 export type PeriodoSocio = typeof periodoSocios.$inferSelect;
 export type ConfiguracionPeriodo = typeof configuracionPeriodo.$inferSelect;
+export type Cuota = typeof cuotas.$inferSelect;
+export type Pago = typeof pagos.$inferSelect;
+export type Mora = typeof moras.$inferSelect;
 export type Usuario = typeof user.$inferSelect;

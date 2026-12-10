@@ -1,0 +1,60 @@
+import { hashPassword } from "better-auth/crypto";
+import { config } from "dotenv";
+import { Client } from "pg";
+
+config({ path: ".env.local" });
+
+const CLAVE_TEMPORAL = "Temp1234!";
+
+function crearCliente() {
+  const url = process.env.DATABASE_URL ?? process.env.DIRECT_URL;
+
+  if (!url) {
+    throw new Error("Falta DATABASE_URL o DIRECT_URL para las pruebas E2E.");
+  }
+
+  return new Client({
+    connectionString: url,
+    connectionTimeoutMillis: 10_000,
+  });
+}
+
+/** Crea una cuenta admin temporal para probar el cambio obligatorio de clave. */
+export async function crearAdminTemporal(username: string) {
+  const cliente = crearCliente();
+  await cliente.connect();
+
+  try {
+    const id = crypto.randomUUID();
+    const password = await hashPassword(CLAVE_TEMPORAL);
+
+    await cliente.query(
+      `insert into "user"
+         (id, name, email, email_verified, username, display_username, role, must_change_password)
+       values ($1, $2, $3, true, $4, $5, 'admin', true)`,
+      [id, "Admin Temporal E2E", `${username}@test.local`, username, "Admin Temporal E2E"],
+    );
+
+    await cliente.query(
+      `insert into "account" (id, account_id, provider_id, user_id, password)
+       values ($1, $2, 'credential', $3, $4)`,
+      [crypto.randomUUID(), id, id, password],
+    );
+  } finally {
+    await cliente.end();
+  }
+}
+
+/** Borra la cuenta temporal (cascade elimina sesiones y cuentas). */
+export async function eliminarAdminTemporal(username: string) {
+  const cliente = crearCliente();
+  await cliente.connect();
+
+  try {
+    await cliente.query(`delete from "user" where username = $1`, [username]);
+  } finally {
+    await cliente.end();
+  }
+}
+
+export const CLAVE_TEMPORAL_E2E = CLAVE_TEMPORAL;
