@@ -52,7 +52,6 @@ export const adminNav: NavItem[] = [
     label: "Rifas",
     icon: Ticket,
     description: "Boletas, números y ganancias",
-    soon: true,
   },
   {
     href: "/admin/prestamos",
@@ -102,7 +101,6 @@ export const socioNav: NavItem[] = [
     label: "Mis boletas",
     icon: Ticket,
     description: "Números de rifa y pagos",
-    soon: true,
   },
   {
     href: "/mi/polla",

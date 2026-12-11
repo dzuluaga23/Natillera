@@ -16,6 +16,9 @@ export const cuotaSchema = z
     fechaLimite: fechaIso,
     fechaPago: z.union([z.literal(""), fechaIso]),
     valorPagado: monto,
+    pollaPagada: z.boolean(),
+    pollaValorPagado: monto,
+    pollaFechaPago: z.union([z.literal(""), fechaIso]),
     moraFinal: monto,
     moraPagada: z.boolean(),
     nota: z.string().trim().max(300, "La nota es demasiado larga."),
@@ -34,6 +37,22 @@ export const cuotaSchema = z
         code: "custom",
         path: ["valorPagado"],
         message: "El valor pagado debe ser mayor a cero.",
+      });
+    }
+
+    if (datos.pollaPagada && !datos.pollaFechaPago) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["pollaFechaPago"],
+        message: "Indica la fecha en que se recibió la polla.",
+      });
+    }
+
+    if (datos.pollaPagada && datos.pollaValorPagado <= 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["pollaValorPagado"],
+        message: "El valor de la polla debe ser mayor a cero.",
       });
     }
   });

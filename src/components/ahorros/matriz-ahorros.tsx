@@ -174,7 +174,7 @@ export function MatrizAhorros({
         </div>
 
         <TabsContent value="matriz" className="mt-3">
-          <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-border">
+          <div className="relative overflow-x-auto rounded-xl bg-card ring-1 ring-border">
             <table className="w-full min-w-[980px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-border bg-muted/50 text-xs">

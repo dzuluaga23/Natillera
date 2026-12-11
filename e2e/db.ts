@@ -58,3 +58,42 @@ export async function eliminarAdminTemporal(username: string) {
 }
 
 export const CLAVE_TEMPORAL_E2E = CLAVE_TEMPORAL;
+
+const PERIODO_ACTIVO = `(
+  select id from periodos
+  where estado = 'activo' and deleted_at is null
+  order by fecha_inicio desc
+  limit 1
+)`;
+
+/** Borra un sorteo de prueba del periodo activo (dato creado por el E2E). */
+export async function limpiarSorteoE2E(mes: number) {
+  const cliente = crearCliente();
+  await cliente.connect();
+
+  try {
+    await cliente.query(
+      `delete from polla_sorteos where periodo_id = ${PERIODO_ACTIVO} and mes = $1`,
+      [mes],
+    );
+  } finally {
+    await cliente.end();
+  }
+}
+
+/** Borra una rifa de prueba y sus boletas (datos creados por el E2E). */
+export async function limpiarRifaE2E(nombre: string) {
+  const cliente = crearCliente();
+  await cliente.connect();
+
+  try {
+    await cliente.query(
+      `delete from rifa_boletas
+       where rifa_id in (select id from rifas where nombre = $1)`,
+      [nombre],
+    );
+    await cliente.query(`delete from rifas where nombre = $1`, [nombre]);
+  } finally {
+    await cliente.end();
+  }
+}

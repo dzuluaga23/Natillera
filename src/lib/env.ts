@@ -10,6 +10,8 @@ const envSchema = z.object({
   SEED_ADMIN_PASSWORD: z.string().default("Admin123!"),
   SEED_SOCIO_USERNAME: z.string().default("socio"),
   SEED_SOCIO_PASSWORD: z.string().default("Socio123!"),
+  /** "1" desactiva el rate limiting de auth para correr la suite E2E. */
+  E2E: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

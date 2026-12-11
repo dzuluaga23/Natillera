@@ -200,6 +200,114 @@ export const moras = pgTable(
   ],
 );
 
+/**
+ * Resultado de la polla de un mes. El ganador se detecta por el número del
+ * socio; `estabaAlDia` indica si había pagado la polla de ese mes. Premio y
+ * ganancia son sugeridos por el sistema pero el admin puede sobrescribirlos.
+ */
+export const pollaSorteos = pgTable(
+  "polla_sorteos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    periodoId: uuid("periodo_id")
+      .notNull()
+      .references(() => periodos.id, { onDelete: "cascade" }),
+    mes: integer("mes").notNull(),
+    fechaJuego: date("fecha_juego", { mode: "string" }).notNull(),
+    /** Últimas dos cifras de la Lotería de Medellín, "00" a "99". */
+    numeroLoteria: text("numero_loteria"),
+    socioGanadorId: uuid("socio_ganador_id").references(() => socios.id, { onDelete: "set null" }),
+    estabaAlDia: boolean("estaba_al_dia").notNull().default(false),
+    recaudo: bigint("recaudo", { mode: "number" }).notNull().default(0),
+    premio: bigint("premio", { mode: "number" }).notNull().default(0),
+    ganancia: bigint("ganancia", { mode: "number" }).notNull().default(0),
+    nota: text("nota"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
+  },
+  (table) => [
+    uniqueIndex("polla_sorteos_periodo_mes_uq")
+      .on(table.periodoId, table.mes)
+      .where(sql`${table.deletedAt} is null`),
+    index("polla_sorteos_periodo_idx").on(table.periodoId),
+    check("polla_sorteos_mes_rango", sql`${table.mes} between 1 and 12`),
+    check(
+      "polla_sorteos_numero_formato",
+      sql`${table.numeroLoteria} is null or ${table.numeroLoteria} ~ '^[0-9]{2}$'`,
+    ),
+    check(
+      "polla_sorteos_valores_no_negativos",
+      sql`${table.recaudo} >= 0 and ${table.premio} >= 0 and ${table.ganancia} >= 0`,
+    ),
+  ],
+);
+
+/** Rifa espontánea del periodo. Los valores de recaudo y ganancia son editables. */
+export const rifas = pgTable(
+  "rifas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    periodoId: uuid("periodo_id")
+      .notNull()
+      .references(() => periodos.id, { onDelete: "cascade" }),
+    nombre: text("nombre").notNull(),
+    premio: bigint("premio", { mode: "number" }).notNull().default(0),
+    valorBoleta: bigint("valor_boleta", { mode: "number" }).notNull().default(0),
+    fecha: date("fecha", { mode: "string" }).notNull(),
+    /** Número ganador, "00" a "99". */
+    numeroGanador: text("numero_ganador"),
+    recaudo: bigint("recaudo", { mode: "number" }).notNull().default(0),
+    ganancia: bigint("ganancia", { mode: "number" }).notNull().default(0),
+    /** abierta | cerrada */
+    estado: text("estado").notNull().default("abierta"),
+    nota: text("nota"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
+  },
+  (table) => [
+    index("rifas_periodo_idx").on(table.periodoId),
+    check(
+      "rifas_numero_ganador_formato",
+      sql`${table.numeroGanador} is null or ${table.numeroGanador} ~ '^[0-9]{2}$'`,
+    ),
+    check(
+      "rifas_valores_no_negativos",
+      sql`${table.premio} >= 0 and ${table.valorBoleta} >= 0 and ${table.recaudo} >= 0 and ${table.ganancia} >= 0`,
+    ),
+    check("rifas_estado_valido", sql`${table.estado} in ('abierta', 'cerrada')`),
+  ],
+);
+
+/** Boletas de una rifa: número 00–99, dueño y estado de pago. */
+export const rifaBoletas = pgTable(
+  "rifa_boletas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    rifaId: uuid("rifa_id")
+      .notNull()
+      .references(() => rifas.id, { onDelete: "cascade" }),
+    numero: text("numero").notNull(),
+    socioId: uuid("socio_id").references(() => socios.id, { onDelete: "restrict" }),
+    pagada: boolean("pagada").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
+  },
+  (table) => [
+    uniqueIndex("rifa_boletas_rifa_numero_uq")
+      .on(table.rifaId, table.numero)
+      .where(sql`${table.deletedAt} is null`),
+    index("rifa_boletas_rifa_idx").on(table.rifaId),
+    index("rifa_boletas_socio_idx").on(table.socioId),
+    check("rifa_boletas_numero_formato", sql`${table.numero} ~ '^[0-9]{2}$'`),
+  ],
+);
+
 export const auditoria = pgTable(
   "auditoria",
   {
@@ -305,4 +413,7 @@ export type ConfiguracionPeriodo = typeof configuracionPeriodo.$inferSelect;
 export type Cuota = typeof cuotas.$inferSelect;
 export type Pago = typeof pagos.$inferSelect;
 export type Mora = typeof moras.$inferSelect;
+export type PollaSorteo = typeof pollaSorteos.$inferSelect;
+export type Rifa = typeof rifas.$inferSelect;
+export type RifaBoleta = typeof rifaBoletas.$inferSelect;
 export type Usuario = typeof user.$inferSelect;

@@ -117,6 +117,8 @@
   html {
     @apply font-sans;
     -webkit-tap-highlight-color: transparent;
+    /* El encabezado es fijo: deja aire al desplazarse a un elemento. */
+    scroll-padding-top: 5rem;
   }
 
   body {

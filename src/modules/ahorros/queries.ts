@@ -43,6 +43,10 @@ export type CuotaVista = {
   pagoId: string | null;
   fechaPago: string | null;
   valorPagado: number;
+  pollaPagoId: string | null;
+  pollaPagada: boolean;
+  pollaValorPagado: number;
+  pollaFechaPago: string | null;
   moraId: string | null;
   diasAtraso: number;
   moraSugerida: number;
@@ -62,6 +66,8 @@ export type SocioAhorro = {
   cuotas: CuotaVista[];
   totalAhorrado: number;
   totalEsperado: number;
+  totalPollaEsperado: number;
+  totalPollaPagado: number;
   totalMoraPagada: number;
   totalMoraPendiente: number;
   cuotasPagadas: number;
@@ -74,6 +80,8 @@ export type TotalMes = {
   nombreMes: string;
   esperado: number;
   recaudado: number;
+  pollaEsperado: number;
+  pollaRecaudado: number;
   mora: number;
   cuotasPagadas: number;
   cuotasVencidas: number;
@@ -84,6 +92,8 @@ export type ResumenAhorros = {
   sociosRetirados: number;
   totalEsperado: number;
   totalRecaudado: number;
+  totalPollaEsperado: number;
+  totalPollaRecaudado: number;
   totalMoraRecaudada: number;
   totalMoraPendiente: number;
   cuotasPagadas: number;
@@ -194,7 +204,7 @@ export async function cargarMatrizAhorros(
     .where(
       and(
         eq(pagos.periodoId, periodo.id),
-        eq(pagos.concepto, "ahorro"),
+        inArray(pagos.concepto, ["ahorro", "polla"]),
         isNull(pagos.deletedAt),
         opciones.socioId ? eq(pagos.socioId, opciones.socioId) : undefined,
       ),
@@ -212,34 +222,40 @@ export async function cargarMatrizAhorros(
     cuotasGuardadas.map((cuota) => [clave(cuota.socioId, cuota.mes), cuota]),
   );
 
-  const pagosPorCuota = new Map<
-    string,
-    { pagoId: string; monto: number; fechaPago: string; nota: string | null }
-  >();
+  type PagoCuota = { pagoId: string; monto: number; fechaPago: string; nota: string | null };
 
-  for (const pago of pagosGuardados) {
-    if (!pago.cuotaId) continue;
+  function agruparPagos(concepto: "ahorro" | "polla"): Map<string, PagoCuota> {
+    const mapa = new Map<string, PagoCuota>();
 
-    const actual = pagosPorCuota.get(pago.cuotaId);
+    for (const pago of pagosGuardados) {
+      if (!pago.cuotaId || pago.concepto !== concepto) continue;
 
-    if (!actual) {
-      pagosPorCuota.set(pago.cuotaId, {
-        pagoId: pago.id,
-        monto: pago.monto,
-        fechaPago: pago.fechaPago,
-        nota: pago.nota,
+      const actual = mapa.get(pago.cuotaId);
+
+      if (!actual) {
+        mapa.set(pago.cuotaId, {
+          pagoId: pago.id,
+          monto: pago.monto,
+          fechaPago: pago.fechaPago,
+          nota: pago.nota,
+        });
+        continue;
+      }
+
+      mapa.set(pago.cuotaId, {
+        pagoId: actual.pagoId,
+        monto: actual.monto + pago.monto,
+        fechaPago:
+          pago.fechaPago.localeCompare(actual.fechaPago) > 0 ? pago.fechaPago : actual.fechaPago,
+        nota: pago.nota ?? actual.nota,
       });
-      continue;
     }
 
-    pagosPorCuota.set(pago.cuotaId, {
-      pagoId: actual.pagoId,
-      monto: actual.monto + pago.monto,
-      fechaPago:
-        pago.fechaPago.localeCompare(actual.fechaPago) > 0 ? pago.fechaPago : actual.fechaPago,
-      nota: pago.nota ?? actual.nota,
-    });
+    return mapa;
   }
+
+  const pagosPorCuota = agruparPagos("ahorro");
+  const pollasPorCuota = agruparPagos("polla");
 
   const moraPorCuota = new Map(morasGuardadas.map((mora) => [mora.cuotaId, mora]));
   const hoy = fechaHoyBogota();
@@ -248,6 +264,7 @@ export async function cargarMatrizAhorros(
     const cuotasVista: CuotaVista[] = meses.map((mes) => {
       const cuota = cuotaPorClave.get(clave(socio.socioId, mes.mes));
       const pago = cuota ? pagosPorCuota.get(cuota.id) : undefined;
+      const pagoPolla = cuota ? pollasPorCuota.get(cuota.id) : undefined;
       const mora = cuota ? moraPorCuota.get(cuota.id) : undefined;
 
       const fechaLimite = cuota?.fechaLimite ?? mes.fechaLimite;
@@ -269,6 +286,10 @@ export async function cargarMatrizAhorros(
         pagoId: pago?.pagoId ?? null,
         fechaPago,
         valorPagado,
+        pollaPagoId: pagoPolla?.pagoId ?? null,
+        pollaPagada: Boolean(pagoPolla?.fechaPago),
+        pollaValorPagado: pagoPolla?.monto ?? 0,
+        pollaFechaPago: pagoPolla?.fechaPago ?? null,
         moraId: mora?.id ?? null,
         diasAtraso: mora?.diasAtraso ?? calculoMora.diasAtraso,
         moraSugerida: calculoMora.monto,
@@ -288,6 +309,14 @@ export async function cargarMatrizAhorros(
 
     const totalAhorrado = cuotasVista.reduce((total, cuota) => sumar(total, cuota.valorPagado), 0);
     const totalEsperado = cuotasVista.reduce((total, cuota) => sumar(total, cuota.valorAhorro), 0);
+    const totalPollaEsperado = cuotasVista.reduce(
+      (total, cuota) => sumar(total, cuota.valorPolla),
+      0,
+    );
+    const totalPollaPagado = cuotasVista.reduce(
+      (total, cuota) => sumar(total, cuota.pollaValorPagado),
+      0,
+    );
     const totalMoraPagada = cuotasVista.reduce(
       (total, cuota) => sumar(total, cuota.moraPagada ? cuota.moraFinal : 0),
       0,
@@ -317,6 +346,8 @@ export async function cargarMatrizAhorros(
       cuotas: cuotasVista,
       totalAhorrado,
       totalEsperado,
+      totalPollaEsperado,
+      totalPollaPagado,
       totalMoraPagada,
       totalMoraPendiente,
       cuotasPagadas,
@@ -333,6 +364,11 @@ export async function cargarMatrizAhorros(
       nombreMes: mes.nombre,
       esperado: cuotasDelMes.reduce((total, cuota) => sumar(total, cuota.valorAhorro), 0),
       recaudado: cuotasDelMes.reduce((total, cuota) => sumar(total, cuota.valorPagado), 0),
+      pollaEsperado: cuotasDelMes.reduce((total, cuota) => sumar(total, cuota.valorPolla), 0),
+      pollaRecaudado: cuotasDelMes.reduce(
+        (total, cuota) => sumar(total, cuota.pollaValorPagado),
+        0,
+      ),
       mora: cuotasDelMes.reduce((total, cuota) => sumar(total, cuota.moraFinal), 0),
       cuotasPagadas: cuotasDelMes.filter(
         (cuota) => cuota.estado === "a_tiempo" || cuota.estado === "con_mora",
@@ -348,6 +384,8 @@ export async function cargarMatrizAhorros(
     sociosRetirados: filas.filter((fila) => fila.estado === "retirado").length,
     totalEsperado: filas.reduce((total, fila) => sumar(total, fila.totalEsperado), 0),
     totalRecaudado: filas.reduce((total, fila) => sumar(total, fila.totalAhorrado), 0),
+    totalPollaEsperado: filas.reduce((total, fila) => sumar(total, fila.totalPollaEsperado), 0),
+    totalPollaRecaudado: filas.reduce((total, fila) => sumar(total, fila.totalPollaPagado), 0),
     totalMoraRecaudada: filas.reduce((total, fila) => sumar(total, fila.totalMoraPagada), 0),
     totalMoraPendiente: filas.reduce((total, fila) => sumar(total, fila.totalMoraPendiente), 0),
     cuotasPagadas: filas.reduce((total, fila) => sumar(total, fila.cuotasPagadas), 0),

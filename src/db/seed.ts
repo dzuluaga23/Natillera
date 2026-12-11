@@ -4,6 +4,12 @@ config({ path: ".env.local" });
 
 import { hashPassword } from "better-auth/crypto";
 import { and, eq, isNull } from "drizzle-orm";
+import { buscarGanador, calcularResultadoPolla } from "../modules/polla/domain/sorteo";
+import {
+  calcularGananciaRifa,
+  calcularRecaudoRifa,
+  repartirBoletas,
+} from "../modules/rifas/domain/rifa";
 
 const NOMBRES_DEMO = [
   "Ana María Restrepo",
@@ -65,6 +71,22 @@ const NUMEROS_POLLA_DEMO = [
   "96",
   "98",
   "99",
+];
+
+/** Resultados demo de la Lotería de Medellín, uno por mes. */
+const NUMEROS_LOTERIA_DEMO = [
+  "03",
+  "45",
+  "11",
+  "88",
+  "22",
+  "16",
+  "31",
+  "99",
+  "41",
+  "70",
+  "58",
+  "92",
 ];
 
 type Credenciales = {
@@ -307,6 +329,224 @@ async function main() {
     );
   }
 
+  /**
+   * Siembra pagos de polla y resultados mensuales. El periodo anterior queda
+   * con los 12 sorteos jugados; el activo con el primer mes como demo.
+   */
+  async function sembrarPolla(periodoId: string, anioInicio: number, esAnterior: boolean) {
+    const { calcularPeriodo, ultimoViernes } = await import("../lib/periods");
+    const meses = calcularPeriodo(anioInicio, 20).meses;
+    const asignaciones = await db
+      .select({
+        socioId: schema.periodoSocios.socioId,
+        numeroPolla: schema.periodoSocios.numeroPolla,
+        estado: schema.periodoSocios.estado,
+      })
+      .from(schema.periodoSocios)
+      .where(
+        and(eq(schema.periodoSocios.periodoId, periodoId), isNull(schema.periodoSocios.deletedAt)),
+      );
+
+    async function buscarPagoPolla(socioId: string, mes: number) {
+      const [cuota] = await db
+        .select({ id: schema.cuotas.id })
+        .from(schema.cuotas)
+        .where(
+          and(
+            eq(schema.cuotas.periodoId, periodoId),
+            eq(schema.cuotas.socioId, socioId),
+            eq(schema.cuotas.mes, mes),
+            isNull(schema.cuotas.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (!cuota) return null;
+
+      const [pago] = await db
+        .select({ id: schema.pagos.id })
+        .from(schema.pagos)
+        .where(
+          and(
+            eq(schema.pagos.cuotaId, cuota.id),
+            eq(schema.pagos.concepto, "polla"),
+            isNull(schema.pagos.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      return { cuotaId: cuota.id, pagoId: pago?.id ?? null };
+    }
+
+    let pagosCreados = 0;
+    let sorteosCreados = 0;
+
+    for (const mes of meses) {
+      for (const [indice, asignacion] of asignaciones.entries()) {
+        // Los retirados dejan de pagar desde julio del periodo anterior.
+        if (esAnterior && asignacion.estado === "retirado" && mes.indice > 7) continue;
+
+        const debePagar = esAnterior ? (indice * 5 + mes.indice) % 23 !== 0 : mes.indice === 1;
+
+        if (!debePagar) continue;
+
+        const cuota = await buscarPagoPolla(asignacion.socioId, mes.indice);
+
+        if (!cuota || cuota.pagoId) continue;
+
+        await db.insert(schema.pagos).values({
+          periodoId,
+          socioId: asignacion.socioId,
+          cuotaId: cuota.cuotaId,
+          concepto: "polla",
+          monto: 10_000,
+          fechaPago: esAnterior ? sumarDias(mes.fechaLimite, -3) : sumarDias(mes.fechaLimite, -25),
+          nota: esAnterior ? null : "Polla adelantada (demo)",
+        });
+
+        pagosCreados += 1;
+      }
+
+      // El periodo anterior tiene historia completa; el activo solo un demo.
+      if (!esAnterior && mes.indice !== 1) continue;
+
+      const [existente] = await db
+        .select({ id: schema.pollaSorteos.id })
+        .from(schema.pollaSorteos)
+        .where(
+          and(
+            eq(schema.pollaSorteos.periodoId, periodoId),
+            eq(schema.pollaSorteos.mes, mes.indice),
+            isNull(schema.pollaSorteos.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (existente) continue;
+
+      const numeroLoteria = NUMEROS_LOTERIA_DEMO[mes.indice - 1];
+      const ganador = buscarGanador(asignaciones, numeroLoteria);
+      const activosMes = asignaciones.filter(
+        (asignacion) => asignacion.estado === "activo" || mes.indice <= 7,
+      ).length;
+      const recaudo = 10_000 * activosMes;
+      let estabaAlDia = false;
+
+      if (ganador) {
+        const cuota = await buscarPagoPolla(ganador.socioId, mes.indice);
+        estabaAlDia = Boolean(cuota?.pagoId);
+      }
+
+      const resultado = calcularResultadoPolla({
+        recaudo,
+        hayGanador: Boolean(ganador),
+        estabaAlDia,
+      });
+
+      await db.insert(schema.pollaSorteos).values({
+        periodoId,
+        mes: mes.indice,
+        fechaJuego: ultimoViernes(mes.anio, mes.mes),
+        numeroLoteria,
+        socioGanadorId: ganador?.socioId ?? null,
+        estabaAlDia,
+        recaudo,
+        premio: resultado.premio,
+        ganancia: resultado.ganancia,
+        nota: esAnterior ? null : "Resultado demo del primer mes",
+      });
+
+      sorteosCreados += 1;
+    }
+
+    console.log(
+      `  · polla ${esAnterior ? "del periodo anterior" : "del periodo activo"}: ${pagosCreados} pago(s), ${sorteosCreados} sorteo(s) nuevos`,
+    );
+  }
+
+  /**
+   * Siembra una rifa demo por periodo con las 100 boletas repartidas.
+   * La del periodo anterior queda cerrada y con boletas pagadas.
+   */
+  async function sembrarRifas(periodoId: string, esAnterior: boolean) {
+    const nombre = esAnterior ? "Rifa de mitad de año" : "Rifa de Navidad";
+
+    const [existente] = await db
+      .select({ id: schema.rifas.id })
+      .from(schema.rifas)
+      .where(
+        and(
+          eq(schema.rifas.periodoId, periodoId),
+          eq(schema.rifas.nombre, nombre),
+          isNull(schema.rifas.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (existente) {
+      console.log(`  · rifa "${nombre}" ya existe`);
+      return;
+    }
+
+    const asignaciones = await db
+      .select({
+        socioId: schema.periodoSocios.socioId,
+        numeroPolla: schema.periodoSocios.numeroPolla,
+      })
+      .from(schema.periodoSocios)
+      .where(
+        and(
+          eq(schema.periodoSocios.periodoId, periodoId),
+          eq(schema.periodoSocios.estado, "activo"),
+          isNull(schema.periodoSocios.deletedAt),
+        ),
+      );
+
+    if (asignaciones.length === 0) return;
+
+    const reparto = repartirBoletas(asignaciones);
+    const boletas = reparto.flatMap((item) =>
+      item.numeros.map((numero, orden) => ({ socioId: item.socioId, numero, orden })),
+    );
+
+    const premio = esAnterior ? 500_000 : 1_000_000;
+    const valorBoleta = esAnterior ? 10_000 : 20_000;
+    const recaudo = calcularRecaudoRifa(valorBoleta, boletas.length);
+    const ganancia = calcularGananciaRifa(recaudo, premio);
+    const numeroGanador = esAnterior ? (boletas[41]?.numero ?? null) : null;
+
+    await db.transaction(async (tx) => {
+      const [creada] = await tx
+        .insert(schema.rifas)
+        .values({
+          periodoId,
+          nombre,
+          premio,
+          valorBoleta,
+          fecha: esAnterior ? "2026-06-20" : "2026-12-20",
+          numeroGanador,
+          recaudo,
+          ganancia,
+          estado: esAnterior ? "cerrada" : "abierta",
+          nota: "Rifa demo de la semilla",
+        })
+        .returning({ id: schema.rifas.id });
+
+      await tx.insert(schema.rifaBoletas).values(
+        boletas.map((boleta, indice) => ({
+          rifaId: creada.id,
+          numero: boleta.numero,
+          socioId: boleta.socioId,
+          pagada: esAnterior ? indice < 60 : false,
+        })),
+      );
+    });
+
+    console.log(
+      `  · rifa "${nombre}" creada con ${boletas.length} boleta(s) y ganancia ${ganancia}`,
+    );
+  }
+
   async function crearUsuario(credenciales: Credenciales) {
     const [existente] = await db
       .select()
@@ -354,6 +594,12 @@ async function main() {
 
   await sembrarAhorros(periodoAnterior.id, 2025, true);
   await sembrarAhorros(periodoActual.id, 2026, false);
+
+  await sembrarPolla(periodoAnterior.id, 2025, true);
+  await sembrarPolla(periodoActual.id, 2026, false);
+
+  await sembrarRifas(periodoAnterior.id, true);
+  await sembrarRifas(periodoActual.id, false);
 
   const [primerSocio] = await db
     .select({

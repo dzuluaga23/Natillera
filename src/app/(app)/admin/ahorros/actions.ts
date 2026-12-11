@@ -103,8 +103,18 @@ export async function guardarCuota(
     valorPolla: configFila?.valorPolla ?? CONFIGURACION_AHORRO_DEFECTO.valorPolla,
   };
 
-  const { valorAhorro, fechaLimite, fechaPago, valorPagado, moraFinal, moraPagada, nota } =
-    parsed.data;
+  const {
+    valorAhorro,
+    fechaLimite,
+    fechaPago,
+    valorPagado,
+    pollaPagada,
+    pollaValorPagado,
+    pollaFechaPago,
+    moraFinal,
+    moraPagada,
+    nota,
+  } = parsed.data;
 
   const diasAtraso = fechaPago ? calcularDiasAtraso(fechaLimite, fechaPago) : 0;
   const moraSugerida = fechaPago ? sugerirMora(fechaLimite, fechaPago, config).monto : 0;
@@ -145,6 +155,20 @@ export async function guardarCuota(
           .limit(1)
       : [];
 
+    const [pagoPollaActual] = cuotaActual
+      ? await tx
+          .select()
+          .from(pagos)
+          .where(
+            and(
+              eq(pagos.cuotaId, cuotaActual.id),
+              eq(pagos.concepto, "polla"),
+              isNull(pagos.deletedAt),
+            ),
+          )
+          .limit(1)
+      : [];
+
     const antes = {
       valorAhorro: cuotaActual?.valorAhorro ?? null,
       valorPolla: cuotaActual?.valorPolla ?? null,
@@ -164,6 +188,13 @@ export async function guardarCuota(
             montoSugerido: moraActual.montoSugerido,
             montoFinal: moraActual.montoFinal,
             pagada: moraActual.pagada,
+          }
+        : null,
+      polla: pagoPollaActual
+        ? {
+            id: pagoPollaActual.id,
+            monto: pagoPollaActual.monto,
+            fechaPago: pagoPollaActual.fechaPago,
           }
         : null,
     };
@@ -250,6 +281,35 @@ export async function guardarCuota(
       });
     }
 
+    // La polla se registra como un pago aparte ligado a la cuota del mes.
+    // Así el sorteo puede saber si el ganador estaba al día.
+    if (pagoPollaActual) {
+      if (pollaPagada && pollaFechaPago) {
+        await tx
+          .update(pagos)
+          .set({
+            monto: pollaValorPagado,
+            fechaPago: pollaFechaPago,
+            updatedAt: new Date(),
+          })
+          .where(eq(pagos.id, pagoPollaActual.id));
+      } else {
+        await tx
+          .update(pagos)
+          .set({ deletedAt: new Date(), deletedBy: session.user.id, updatedAt: new Date() })
+          .where(eq(pagos.id, pagoPollaActual.id));
+      }
+    } else if (pollaPagada && pollaFechaPago) {
+      await tx.insert(pagos).values({
+        periodoId,
+        socioId,
+        cuotaId: cuotaGuardada.id,
+        concepto: "polla",
+        monto: pollaValorPagado,
+        fechaPago: pollaFechaPago,
+      });
+    }
+
     await tx.insert(auditoria).values({
       usuarioId: session.user.id,
       accion: cuotaActual ? "actualizar" : "crear",
@@ -265,6 +325,10 @@ export async function guardarCuota(
         valorPolla: cuotaActual?.valorPolla ?? config.valorPolla,
         fechaLimite,
         pago: fechaPago ? { monto: valorPagado, fechaPago, nota: nota || null } : null,
+        polla:
+          pollaPagada && pollaFechaPago
+            ? { monto: pollaValorPagado, fechaPago: pollaFechaPago }
+            : null,
         mora: {
           diasAtraso,
           montoSugerido: moraSugerida,

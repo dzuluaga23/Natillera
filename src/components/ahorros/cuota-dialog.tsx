@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CalendarCheck, Info, Loader2, Lock, RotateCcw } from "lucide-react";
+import { CalendarCheck, CircleDollarSign, Info, Loader2, Lock, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -43,6 +43,9 @@ function valoresIniciales(cuota: CuotaVista): CuotaInput {
     fechaLimite: cuota.fechaLimite,
     fechaPago: cuota.fechaPago ?? "",
     valorPagado: cuota.fechaPago ? cuota.valorPagado || cuota.valorAhorro : 0,
+    pollaPagada: cuota.pollaPagada,
+    pollaValorPagado: cuota.pollaPagada ? cuota.pollaValorPagado : cuota.valorPolla,
+    pollaFechaPago: cuota.pollaFechaPago ?? "",
     moraFinal: cuota.moraFinal || cuota.moraSugerida,
     moraPagada: cuota.moraId ? cuota.moraPagada : cuota.moraSugerida > 0,
     nota: cuota.nota ?? "",
@@ -61,6 +64,7 @@ export function CuotaDialog({
 }: CuotaDialogProps) {
   const router = useRouter();
   const [pagado, setPagado] = useState(Boolean(cuota.fechaPago));
+  const [pollaPagada, setPollaPagada] = useState(cuota.pollaPagada);
   const [moraManual, setMoraManual] = useState(
     cuota.moraId !== null && cuota.moraFinal !== cuota.moraSugerida,
   );
@@ -125,6 +129,24 @@ export function CuotaDialog({
     form.setValue("moraPagada", calculoMora.monto > 0);
   }
 
+  function alternarPolla(activo: boolean) {
+    setPollaPagada(activo);
+    setError(null);
+
+    if (activo) {
+      if (!form.getValues("pollaFechaPago")) {
+        form.setValue("pollaFechaPago", hoy);
+      }
+      if (!form.getValues("pollaValorPagado")) {
+        form.setValue("pollaValorPagado", cuota.valorPolla);
+      }
+      return;
+    }
+
+    form.setValue("pollaFechaPago", "");
+    form.setValue("pollaValorPagado", 0);
+  }
+
   async function enviar(values: CuotaInput) {
     if (!editable) return;
 
@@ -132,13 +154,21 @@ export function CuotaDialog({
     setError(null);
 
     const payload: CuotaInput = pagado
-      ? values
+      ? {
+          ...values,
+          pollaPagada,
+          pollaValorPagado: pollaPagada ? values.pollaValorPagado : 0,
+          pollaFechaPago: pollaPagada ? values.pollaFechaPago : "",
+        }
       : {
           ...values,
           fechaPago: "",
           valorPagado: 0,
           moraFinal: 0,
           moraPagada: false,
+          pollaPagada,
+          pollaValorPagado: pollaPagada ? values.pollaValorPagado : 0,
+          pollaFechaPago: pollaPagada ? values.pollaFechaPago : "",
         };
 
     const resultado = await guardarCuota(periodoId, socio.socioId, cuota.mes, payload);
@@ -357,6 +387,71 @@ export function CuotaDialog({
               </div>
             </>
           )}
+
+          <div
+            className={`rounded-xl border p-3 transition-colors ${
+              pollaPagada ? "border-primary/40 bg-primary/5" : "border-border bg-background/60"
+            } ${editable ? "" : "opacity-70"}`}
+          >
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 accent-primary"
+                checked={pollaPagada}
+                disabled={!editable}
+                onChange={(evento) => alternarPolla(evento.target.checked)}
+              />
+              <span>
+                <span className="flex items-center gap-1.5 text-sm font-medium">
+                  <CircleDollarSign className="size-4 text-primary" />
+                  Polla del mes ({formatCOP(cuota.valorPolla)})
+                </span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  {pollaPagada
+                    ? "Registra la fecha y el monto recibido por la polla de este mes."
+                    : "Sin polla registrada. Si el número del socio cae en el sorteo, solo gana si está al día."}
+                </span>
+              </span>
+            </label>
+
+            {pollaPagada && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor={`pollaFechaPago-${cuota.mes}`}>Fecha de pago de la polla</Label>
+                  <Input
+                    id={`pollaFechaPago-${cuota.mes}`}
+                    type="date"
+                    disabled={!editable}
+                    {...form.register("pollaFechaPago")}
+                  />
+                  {form.formState.errors.pollaFechaPago && (
+                    <p className="text-xs text-destructive">
+                      {form.formState.errors.pollaFechaPago.message}
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid gap-1.5">
+                  <Label htmlFor={`pollaValorPagado-${cuota.mes}`}>Valor de la polla (COP)</Label>
+                  <Input
+                    id={`pollaValorPagado-${cuota.mes}`}
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    step={1000}
+                    className="money"
+                    disabled={!editable}
+                    {...form.register("pollaValorPagado", { valueAsNumber: true })}
+                  />
+                  {form.formState.errors.pollaValorPagado && (
+                    <p className="text-xs text-destructive">
+                      {form.formState.errors.pollaValorPagado.message}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="grid gap-1.5">
             <Label htmlFor={`nota-${cuota.mes}`}>Observaciones (opcional)</Label>

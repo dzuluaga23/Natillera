@@ -28,6 +28,9 @@ export const auth = betterAuth({
     expiresIn: 60 * 60 * 24 * 30,
     updateAge: 60 * 60 * 24,
   },
+  // En producción Better Auth limita los intentos de autenticación por IP. La
+  // suite E2E hace muchos inicios de sesión seguidos y agotaría el límite.
+  ...(env.E2E === "1" ? { rateLimit: { enabled: false } } : {}),
   user: {
     additionalFields: {
       role: {

@@ -22,6 +22,13 @@
       "when": 1795806808221,
       "tag": "0002_slim_maria_hill",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796947184936,
+      "tag": "0003_free_the_hunter",
+      "breakpoints": true
     }
   ]
 }

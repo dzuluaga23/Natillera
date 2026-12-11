@@ -168,7 +168,7 @@ export default async function MisAhorrosPage({ searchParams }: MisAhorrosPagePro
           />
         </div>
 
-        <div className="mt-3 overflow-x-auto">
+        <div className="relative mt-3 overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
