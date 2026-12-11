@@ -7,7 +7,7 @@ Aplicación web mobile-first para administrar una natillera: ahorros y mora, pol
 - Zona horaria: `America/Bogota`
 - Periodos: diciembre a noviembre, 12 cuotas mensuales
 
-> **Estado:** Sprint 0 completado y base de datos en **Supabase**. Sprint 1 en curso. Los módulos de negocio se construyen por sprints y los pendientes aparecen como "Pronto" en la navegación.
+> **Estado:** Sprints 0, 1 y 2 completados sobre **Supabase**. Sprint 2 agregó los sorteos mensuales de polla y las rifas. Los módulos pendientes aparecen como "Pronto" en la navegación.
 
 ## Stack
 
@@ -70,6 +70,8 @@ Ver `.env.example`. Las obligatorias son:
 
 `.env.local` nunca se versiona.
 
+La variable opcional `E2E=1` desactiva el _rate limiting_ de Better Auth. Solo se usa al correr Playwright contra un build de producción; no debe definirse en un entorno real.
+
 ### Base de datos (Supabase)
 
 La base definitiva es **Supabase PostgreSQL**. Las tablas se crean con Drizzle, no con el editor SQL.
@@ -114,7 +116,8 @@ src/
     brand/                Logo
     common/               Tarjetas, placeholders, helpers
     layout/               AppShell, navegación, selector de periodo
-    polla/                Padrón de números 00–99
+    polla/                Padrón 00–99 y diálogo de sorteos
+    rifas/                Lista de rifas, boletas y reparto
     ui/                   Componentes shadcn/ui (Base UI)
   db/
     schema.ts             Esquema Drizzle
@@ -122,7 +125,8 @@ src/
   lib/                    Auth, sesión, permisos, dinero, periodos
   modules/
     ahorros/domain/       Reglas de mora y tests
-    polla/                Números 00–99, validación y padrón
+    polla/                Números 00–99, sorteos y premios
+    rifas/                Reparto de boletas y ganancia
 drizzle/                  Migraciones SQL generadas
 e2e/                      Pruebas Playwright
 ```
@@ -135,18 +139,19 @@ e2e/                      Pruebas Playwright
 - Cálculo de los 12 meses del periodo (diciembre–noviembre) con día de pago configurable.
 - Último viernes de cada mes para los sorteos de polla.
 - Toda cifra monetaria se guarda y opera como entero COP.
-
-El padrón completo (100 números, ocupados y libres) ya está disponible en **Polla** para el admin y en **Polla general** para los socios. Los sorteos y premios se implementan en el Sprint 2; el resto de reglas, en sus sprints.
+- **Sorteos de polla:** un resultado por mes. El admin registra las dos últimas cifras de la Lotería de Medellín y el sistema busca al socio con ese número. El recaudo sugerido es socios activos × valor de la polla. Si el ganador existe y estaba al día (pagó su polla del mes), el premio sugerido es la mitad del recaudo y la otra mitad pasa a ganancia; si no cayó o el ganador no estaba al día, todo el recaudo es ganancia. Premio y ganancia se pueden sobrescribir; el resultado se puede editar o borrar (baja lógica).
+- **Rifas:** 100 números (00–99) sin repetir y repartidos entre los socios activos: cada uno recibe su número de polla más números libres al azar hasta `floor(100 / socios)`. Con 25 socios son 4 boletas por cabeza y los sobrantes se asignan a los primeros. El admin puede cambiar el dueño de una boleta, marcarla pagada, reassignar al azar, editar la rifa y darla de baja. La ganancia de la rifa se reparte por igual.
+- **Polla y rifas del socio:** el socio consulta el padrón completo, los sorteos y premios, sus boletas, lo que debe y su parte de la ganancia en modo solo lectura.
 
 ## Sprints
 
-| Sprint | Alcance                                                | Estado      |
-| ------ | ------------------------------------------------------ | ----------- |
-| 0      | Fundaciones: DB, auth, diseño, shell, docs             | ✅          |
-| 1      | Socios, configuración, ahorros y mora, administradores | 🔄 en curso |
-| 2      | Polla y rifas                                          | ⏳          |
-| 3      | Préstamos y banco/conciliación                         | ⏳          |
-| 4      | Liquidación, PDF, auditoría, exportaciones             | ⏳          |
+| Sprint | Alcance                                                | Estado |
+| ------ | ------------------------------------------------------ | ------ |
+| 0      | Fundaciones: DB, auth, diseño, shell, docs             | ✅     |
+| 1      | Socios, configuración, ahorros y mora, administradores | ✅     |
+| 2      | Polla (sorteos) y rifas                                | ✅     |
+| 3      | Préstamos y banco/conciliación                         | ⏳     |
+| 4      | Liquidación, PDF, auditoría, exportaciones             | ⏳     |
 
 ## Git
 

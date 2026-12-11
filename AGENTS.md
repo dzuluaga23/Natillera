@@ -15,14 +15,14 @@ Aplicación web **mobile-first**, en **español**, para administrar una natiller
 
 ### Roles
 
-| Rol     | Permisos                                                                          |
-| ------- | --------------------------------------------------------------------------------- |
-| `admin` | Todo. Máximo **3** admins, mínimo **1**. Gestionan otras cuentas admin.           |
-| `socio` | Solo lectura de su información + polla completa (números, resultados, ganadores). |
+| Rol     | Permisos                                                                                      |
+| ------- | --------------------------------------------------------------------------------------------- |
+| `admin` | Todo. Máximo **3** admins, mínimo **1**. Gestionan otras cuentas admin.                       |
+| `socio` | Solo lectura de su información + polla completa (números, resultados, ganadores) y sus rifas. |
 
 ## 2. Estado actual
 
-**Sprint 1 completado y base de datos en Supabase.** Existe:
+**Sprints 0, 1 y 2 completados y base de datos en Supabase.** Existe:
 
 - Esquema de base de datos y migraciones aplicadas en **Supabase PostgreSQL**.
 - Semilla demo idempotente con 2 periodos, 25 socios, 2 usuarios y ahorros/pagos/moras de ejemplo.
@@ -33,9 +33,11 @@ Aplicación web **mobile-first**, en **español**, para administrar una natiller
 - **Matriz de ahorros y mora** editable por cuota, con pagos, mora sugerida/override, estados y totales.
 - **Configuración editable del periodo** (cuota, mora, polla, días de pago) y cambio de estado con confirmación.
 - **Gestión de administradores y accesos de socios** (máx. 3 admins, mínimo 1, contraseñas temporales).
-- Vistas de socio de solo lectura para ahorros y mora.
+- **Sorteos de polla mensuales** con detección del ganador por las dos últimas cifras, premio/ganancia sugeridos y editables, borrado lógico y vista de solo lectura del socio.
+- **Rifas** con reparto automático de 100 boletas entre socios activos, edición de dueño/pago, reassignación al azar, ganancia repartida y vista del socio.
+- Vistas de socio de solo lectura para ahorros, mora, polla y rifas.
 - Página `/design` con paleta, tipografía y componentes.
-- Pruebas unitarias de dinero, periodos, mora y números de polla + E2E de login, permisos, socios, polla, ahorros, configuración y administradores.
+- Pruebas unitarias de dinero, periodos, mora, números de polla y sorteos + E2E de login, permisos, socios, polla, rifas, ahorros, configuración y administradores.
 - CI de GitHub Actions y documentación.
 
 Los módulos aún no implementados están marcados con `soon: true` en `src/components/layout/nav-items.ts`.
@@ -44,9 +46,9 @@ Los módulos aún no implementados están marcados con `soon: true` en `src/comp
 | ------ | ---------------------------------------------------- | ------ |
 | 0      | Fundaciones                                          | ✅     |
 | 1      | Socios, configuración, ahorros/mora, administradores | ✅     |
-| 2      | Polla (sorteos) y rifas                              | ⏳     |
-| 3      | Préstamos y banco/conciliación                       | ⏳          |
-| 4      | Liquidación, PDF, auditoría, exportaciones           | ⏳          |
+| 2      | Polla (sorteos) y rifas                              | ✅     |
+| 3      | Préstamos y banco/conciliación                       | ⏳     |
+| 4      | Liquidación, PDF, auditoría, exportaciones           | ⏳     |
 
 ## 3. Stack y decisiones
 
@@ -95,6 +97,8 @@ Credenciales: `admin` / `Admin123!` y `socio` / `Socio123!`.
 
 La semilla inserta directamente en `user` + `account` usando `hashPassword` de `better-auth/crypto`. Si cambias el esquema de Better Auth, actualiza `src/db/seed.ts`.
 
+La semilla también crea 12 sorteos jugados en el periodo cerrado, un sorteo demo en diciembre del periodo activo y dos rifas (una cerrada y una abierta) con sus 100 boletas repartidas. Es idempotente: se puede correr varias veces.
+
 ## 6. Arquitectura
 
 ```
@@ -111,6 +115,9 @@ src/components
   common/               → tarjetas de estadística, placeholders, LinkButton
   auth/                 → formulario de login
   brand/                → logo
+  polla/                → padrón 00–99 y diálogo de sorteo
+  rifas/                → lista, diálogo de rifa y detalle de boletas
+  ahorros/              → matriz y diálogo de cuota
 src/db
   schema.ts             → tablas Drizzle + tablas de Better Auth
   seed.ts               → semilla demo
@@ -122,7 +129,9 @@ src/lib
   money.ts              → formato y parseo COP
   periods.ts            → cálculo de los 12 meses, último viernes, atrasos
 src/modules/<modulo>/domain → reglas puras y testeables
-src/modules/polla        → números 00–99, validación y padrón
+src/modules/polla        → números 00–99, padrón, sorteos y premios
+src/modules/rifas        → reparto de boletas y ganancia
+src/modules/ahorros      → matriz, pagos y mora
 ```
 
 ### Sesión y autorización
@@ -139,6 +148,9 @@ src/modules/polla        → números 00–99, validación y padrón
 - Todas las tablas de negocio tienen `createdAt`, `updatedAt`, `deletedAt`, `deletedBy`. **Soft delete siempre**; nunca `DELETE` físico.
 - Dinero: `bigint(..., { mode: "number" })`, enteros COP.
 - Periodos: `periodos` + `periodoSocios` (número de polla único por periodo, cuota de ahorro por socio) + `configuracionPeriodo`.
+- Ahorros: `cuotas`, `pagos` y `moras`. La polla se registra en `pagos` con `concepto = 'polla'`.
+- Polla: `pollaSorteos` (un resultado por periodo y mes, cifras, ganador, recaudo, premio y ganancia).
+- Rifas: `rifas` + `rifaBoletas` (100 números únicos por rifa, dueño, pagada). El reparto se calcula en el dominio.
 - `auditoria` guarda `antes`/`despues` en `jsonb`.
 - Tablas de Better Auth: `user`, `session`, `account`, `verification`. No renombrar sus columnas sin actualizar la configuración.
 - Flujo de migraciones: editar `src/db/schema.ts` → `npm run db:generate` → revisar SQL → `npm run db:migrate`. No editar migraciones ya aplicadas.
@@ -148,7 +160,7 @@ src/modules/polla        → números 00–99, validación y padrón
 - Login con `authClient.signIn.username({ username, password })` (plugin `username`).
 - No hay registro público: las cuentas las crea el admin.
 - Roles y vínculo con socio viven en `user.role` y `user.socioId`.
-- `mustChangePassword` existe en el esquema; el flujo de cambio obligatorio se implementa en el Sprint 1.
+- `mustChangePassword` obliga a pasar por `/cambiar-clave` antes de entrar al panel o a las vistas de socio.
 
 ## 7. Diseño y UI
 
@@ -185,8 +197,8 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 
 - **Ahorro:** matriz socios × 12 meses. Cuota editable por socio y por mes.
 - **Mora:** solo sobre ahorro. Hasta el día 20 → `$0`; 21–23 → `$5.000`; desde el 24 → `$5.000 + $1.000` por cada día después del 23. Editable por el admin.
-- **Polla:** cada socio **elige su número del 00 al 99**. No son consecutivos ni dependen de la cantidad de socios: con 25 socios hay 25 ocupados y 75 libres. El número es único por periodo, se guarda con dos cifras (`7` → `07`) y la base lo exige con `CHECK (numero_polla ~ '^[0-9]{2}$')`. Aporte de `$10.000`/mes por socio. Sorteo el último viernes con las 2 últimas cifras de la Lotería de Medellín. Si cae el número de un socio al día: premio = mitad del recaudo; la otra mitad se reparte. Si no cae o el ganador no está al día: todo el recaudo se reparte. El ganador moroso igual debe pagar.
-- **Rifas:** 100 números (00–99), sin repetir. 4 boletas por socio con 25 socios (su número de polla + 3). Cada socio responde por sus boletas. Ganancia de la rifa se reparte por igual. Sobrantes se asignan a mano.
+- **Polla:** cada socio **elige su número del 00 al 99**. No son consecutivos ni dependen de la cantidad de socios: con 25 socios hay 25 ocupados y 75 libres. El número es único por periodo, se guarda con dos cifras (`7` → `07`) y la base lo exige con `CHECK (numero_polla ~ '^[0-9]{2}$')`. Aporte de `$10.000`/mes por socio. Sorteo el último viernes con las 2 últimas cifras de la Lotería de Medellín. Si cae el número de un socio al día: premio = mitad del recaudo; la otra mitad se reparte. Si no cae o el ganador no está al día: todo el recaudo se reparte. El ganador moroso igual debe pagar. En la app: recaudo sugerido = socios activos × valor de la polla; "estaba al día" se deriva del pago de polla del ganador en ese mes (`pagos.concepto = 'polla'`); el admin puede forzar otro ganador activo y sobrescribir premio/ganancia.
+- **Rifas:** 100 números (00–99), sin repetir. Con 25 socios son 4 boletas por socio (su número de polla + 3 al azar) y los sobrantes de `100 % socios` se asignan a los primeros. Cada socio responde por sus boletas. Ganancia de la rifa se reparte por igual. El admin puede reasignar al azar, cambiar dueño/pago y dar de baja la rifa (soft delete).
 - **Préstamos:** interés sugerido 5% mensual sobre saldo de capital, editable. Abonos libres. Interés cobrado = ganancia común.
 - **Ganancias comunes:** mora + mitad/no premiada de polla + ganancia de rifas + intereses. Se dividen por igual entre socios **activos hasta el final**.
 - **Retiro:** devuelve solo ahorros (menos deudas), pierde ganancias y su número queda inactivo. No es eliminación.
@@ -197,7 +209,10 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 
 - Reglas de negocio puras → `src/modules/<modulo>/domain/*.test.ts`.
 - Helpers → `src/lib/*.test.ts`.
-- Flujos críticos → `e2e/*.spec.ts` con Playwright (login, permisos, matriz, liquidación).
+- Flujos críticos → `e2e/*.spec.ts` con Playwright (login, permisos, matriz, polla, rifas).
+- La suite corre con los proyectos `movil` (Pixel 7) y `escritorio` (Chrome) y dos workers; son 38 pruebas.
+- Para correr la suite contra un build de producción hay que desactivar el rate limiting de Better Auth: `$env:E2E="1"; npm run start`. En desarrollo no hace falta.
+- Los datos creados por E2E se limpian dentro del mismo test (`try/finally` con los helpers de `e2e/db.ts`); nunca en un `afterEach` compartido.
 - `biome.json` excluye `src/components/ui`, `drizzle/`, `public/` y artefactos. No reformatear componentes generados.
 - CI (`.github/workflows/ci.yml`) corre lint, tipos, unitarias, migración, semilla y build con PostgreSQL 18.
 
@@ -219,12 +234,16 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 - **No ejecutar `npm run build` con el servidor de desarrollo activo**: ambos escriben en `.next` y en Windows se corrompe el manifiesto de desarrollo. Detener `npm run dev`, borrar `.next` y reiniciar.
 - Si `npm run test:e2e` falla por navegadores faltantes: `npx playwright install chromium`.
 - **No volver a postgres.js** mientras la app use el transaction pooler de Supabase (6543): encola consultas concurrentes en una conexión y el pooler las bloquea hasta ~2 minutos. Usar `pg.Pool` (`src/db/index.ts`), que maneja la cola correctamente.
+- **El encabezado de tabla de shadcn incluye un `<span class="sr-only">` absoluto.** Si el contenedor con `overflow-x-auto` no es `position: relative`, ese span escapa del recorte y ensancha el viewport móvil (~852 px), lo que rompe el tamaño del diálogo y los clics. Los wrappers de tablas con scroll deben llevar `relative` (ver `sorteos-polla.tsx`, `matriz-ahorros.tsx`, `mi/ahorros`).
+- Los diálogos altos usan `flex max-h-[92dvh] flex-col overflow-hidden` con cuerpo `overflow-y-auto` y `DialogFooter` fijo. Sin eso, los botones del pie quedan fuera de la pantalla en móvil.
+- En Playwright, los botones dentro de diálogos altos se activan con `press("Enter")` en vez de `click()`: el overlay de Base UI o el pie fuera de pantalla interceptan el puntero.
+- Better Auth activa rate limiting en producción. La suite E2E completa lo agota; usar `E2E=1` solo en el servidor de pruebas.
 
-## 12. Siguiente paso (Sprint 2)
+## 12. Siguiente paso (Sprint 3)
 
-Sprint 1 implementado: padrón de polla 00–99, CRUD de socios, configuración editable del periodo, matriz de ahorros con pagos y mora sugerida/override, gestión de administradores y accesos de socios, cambio obligatorio de contraseña, alertas reales del panel y vistas de solo lectura del socio. Pendiente para el próximo bloque:
+Sprint 2 implementado: sorteos mensuales de polla con ganador automático y premio/ganancia editables, rifas con 100 boletas repartidas entre socios activos, pagos de boletas, ganancia y vistas de solo lectura del socio. Pendiente para el próximo bloque:
 
-1. Restauración de socios desde la papelera y eliminación global del registro.
-2. Polla (sorteos) y rifas.
-3. Préstamos y banco/conciliación.
+1. Restauración de socios desde la papelera y eliminación global del registro (arrastre del Sprint 1).
+2. Préstamos: interés sugerido 5% mensual sobre saldo de capital, abonos libres y auditoría.
+3. Banco/conciliación: bolsillos y movimientos.
 4. Liquidación, PDF, auditoría y exportaciones.
