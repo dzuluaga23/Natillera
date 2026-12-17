@@ -58,14 +58,12 @@ export const adminNav: NavItem[] = [
     label: "Préstamos",
     icon: HandCoins,
     description: "Capital, intereses y abonos",
-    soon: true,
   },
   {
     href: "/admin/banco",
     label: "Banco",
     icon: Banknote,
     description: "Bolsillos, movimientos y conciliación",
-    soon: true,
   },
   {
     href: "/admin/liquidacion",
@@ -94,7 +92,6 @@ export const socioNav: NavItem[] = [
     label: "Mis préstamos",
     icon: HandCoins,
     description: "Saldo, intereses e historial",
-    soon: true,
   },
   {
     href: "/mi/rifas",
