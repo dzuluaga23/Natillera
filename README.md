@@ -7,7 +7,7 @@ Aplicación web mobile-first para administrar una natillera: ahorros y mora, pol
 - Zona horaria: `America/Bogota`
 - Periodos: diciembre a noviembre, 12 cuotas mensuales
 
-> **Estado:** Sprints 0, 1, 2 y 3 completados sobre **Supabase**. El Sprint 3 agregó préstamos con intereses y abonos, y el banco con bolsillos, movimientos y conciliación. Los módulos pendientes aparecen como "Pronto" en la navegación.
+> **Estado:** Sprints 0, 1, 2 y 3 completados sobre **Supabase**. El Sprint 3 agregó préstamos con intereses y abonos, y el banco con bolsillos, movimientos y conciliación. Los socios ya cuentan con papelera, eliminación global restaurable y restauración en el periodo (pendiente del Sprint 1 cerrado). Los módulos restantes aparecen como "Pronto" en la navegación.
 
 ## Stack
 
@@ -121,6 +121,7 @@ src/
     rifas/                Lista de rifas, boletas y reparto
     prestamos/            Préstamos, abonos y diálogos
     banco/                Bolsillos, movimientos, ajustes y conciliación
+    socios/               Formulario, selector de número y papelera de socios
     ui/                   Componentes shadcn/ui (Base UI)
   db/
     schema.ts             Esquema Drizzle
@@ -132,13 +133,14 @@ src/
     polla/                Números 00–99, sorteos y premios
     prestamos/            Interés, saldo de capital y tests
     rifas/                Reparto de boletas y ganancia
+    socios/               Papelera y consultas de socios
 drizzle/                  Migraciones SQL generadas
 e2e/                      Pruebas Playwright
 ```
 
 ## Reglas de negocio implementadas
 
-- **Socios:** alta, edición, retiro y baja del periodo con auditoría. El número de polla se elige con un selector 00–99 que marca los ocupados; el retiro conserva el número y la baja lo libera sin borrar el historial.
+- **Socios:** alta, edición, retiro, baja del periodo y eliminación global del registro, todo con auditoría y baja lógica. El número de polla se elige con un selector 00–99 que marca los ocupados; el retiro conserva el número y la baja del periodo lo libera sin borrar el historial. La papelera de `/admin/socios` lista los socios eliminados globalmente y las asignaciones quitadas del periodo; al restaurar se validan de nuevo el nombre y la disponibilidad del número, y no se reviven bajas anteriores hechas por separado.
 - **Números de polla:** cada socio elige un número del **00 al 99**. No son consecutivos ni dependen de la cantidad de socios: con 25 socios hay 25 ocupados y 75 libres. Un número es único por periodo y siempre se guarda con dos cifras (`7` → `07`).
 - Cálculo de mora sugerida: hasta el día 20 `$0`; días 21–23 `$5.000`; desde el 24, `$5.000 + $1.000` por día adicional.
 - Cálculo de los 12 meses del periodo (diciembre–noviembre) con día de pago configurable.

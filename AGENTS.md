@@ -30,6 +30,7 @@ Aplicación web **mobile-first**, en **español**, para administrar una natiller
 - Shell responsive, login, panel admin con métricas/alertas reales y resumen de socio con sus ahorros.
 - **Padrón de polla 00–99** con validación de formato y unicidad, semilla con números dispersos y vistas para admin y socio.
 - **CRUD de socios del periodo** con selector de número, retiro, baja lógica y auditoría de cada cambio.
+- **Papelera de socios** con eliminación global restaurable (registro + asignaciones activas) y restauración de asignaciones quitadas del periodo, validando nombre y número disponibles.
 - **Matriz de ahorros y mora** editable por cuota, con pagos, mora sugerida/override, estados y totales.
 - **Configuración editable del periodo** (cuota, mora, polla, días de pago) y cambio de estado con confirmación.
 - **Gestión de administradores y accesos de socios** (máx. 3 admins, mínimo 1, contraseñas temporales).
@@ -121,6 +122,7 @@ src/components
   rifas/                → lista, diálogo de rifa y detalle de boletas
   prestamos/            → lista, préstamo y abonos
   banco/                → bolsillos, movimientos y ajustes
+  socios/               → formulario, selector y papelera de socios
   ahorros/              → matriz y diálogo de cuota
 src/db
   schema.ts             → tablas Drizzle + tablas de Better Auth
@@ -138,6 +140,7 @@ src/modules/rifas        → reparto de boletas y ganancia
 src/modules/ahorros      → matriz, pagos y mora
 src/modules/prestamos    → interés, saldo de capital y abonos
 src/modules/banco        → bolsillos, movimientos y conciliación
+src/modules/socios       → validaciones y consultas de papelera
 ```
 
 ### Sesión y autorización
@@ -211,6 +214,7 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 - **Banco y conciliación:** los movimientos son manuales (no los crea automáticamente cada módulo), como llenar el Excel. El esperado suma ahorros, polla, rifas pagadas, mora pagada, intereses, capital recuperado y movimientos manuales de `gasto|ajuste|otro` (ingresos menos egresos), menos premios de polla/rifas y capital prestado. La diferencia es `suma de saldos de bolsillos − esperado`. Cartera prestada = suma de `saldoCapital`.
 - **Ganancias comunes:** mora + mitad/no premiada de polla + ganancia de rifas + intereses. Se dividen por igual entre socios **activos hasta el final**.
 - **Retiro:** devuelve solo ahorros (menos deudas), pierde ganancias y su número queda inactivo. No es eliminación.
+- **Baja de socio:** "Quitar del periodo" hace soft delete solo de `periodo_socios`; "Eliminar del registro" hace soft delete de `socios` y de sus `periodoSocios` activos en una transacción, con el mismo `deletedAt` para que restaurar no reviva asignaciones quitadas antes por separado. Restaurar valida que el nombre y el número sigan disponibles y todo queda auditado.
 - **Liquidación:** ahorros + parte de ganancias − deudas pendientes. Premios de polla no se suman (ya se pagaron).
 - **Periodos:** `activo` → `en_liquidacion` → `cerrado`. Los anteriores son solo lectura; reabrir exige confirmación y queda auditado.
 
@@ -219,7 +223,7 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 - Reglas de negocio puras → `src/modules/<modulo>/domain/*.test.ts`.
 - Helpers → `src/lib/*.test.ts`.
 - Flujos críticos → `e2e/*.spec.ts` con Playwright (login, permisos, matriz, polla, rifas, préstamos, banco).
-- La suite corre con los proyectos `movil` (Pixel 7) y `escritorio` (Chrome) y dos workers; son 44 pruebas (68 unitarias).
+- La suite corre con los proyectos `movil` (Pixel 7) y `escritorio` (Chrome) y dos workers; son 46 pruebas (68 unitarias).
 - Para correr la suite contra un build de producción hay que desactivar el rate limiting de Better Auth: `$env:E2E="1"; npm run start`. En desarrollo no hace falta.
 - Los datos creados por E2E se limpian dentro del mismo test (`try/finally` con los helpers de `e2e/db.ts`); nunca en un `afterEach` compartido.
 - `biome.json` excluye `src/components/ui`, `drizzle/`, `public/` y artefactos. No reformatear componentes generados.
@@ -250,9 +254,8 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 
 ## 12. Siguiente paso (Sprint 4)
 
-Sprint 3 implementado: préstamos con interés mensual sobre el saldo de capital, abonos de interés/capital, edición y baja con auditoría, y banco con bolsillos, movimientos, transferencias, ajustes de saldo, reversión al eliminar y conciliación contra los registros del sistema. Pendiente para el próximo bloque:
+Sprint 3 implementado y pendiente del Sprint 1 cerrado (papelera de socios, eliminación global restaurable y restauración en el periodo). Pendiente para el próximo bloque:
 
-1. Restauración de socios desde la papelera y eliminación global del registro (arrastre del Sprint 1).
-2. Liquidación del periodo (ahorros + ganancias comunes − deudas pendientes).
-3. PDF de estados de cuenta.
-4. Auditoría visible (papelera y restauración) y exportaciones.
+1. Liquidación del periodo (ahorros + ganancias comunes − deudas pendientes).
+2. PDF de estados de cuenta.
+3. Auditoría visible (papelera general y restauración) y exportaciones.
