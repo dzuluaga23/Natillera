@@ -3,7 +3,7 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 
 import { hashPassword } from "better-auth/crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { buscarGanador, calcularResultadoPolla } from "../modules/polla/domain/sorteo";
 import {
   calcularGananciaRifa,
@@ -547,6 +547,382 @@ async function main() {
     );
   }
 
+  /**
+   * Siembra préstamos demo con abonos. El periodo anterior queda con dos
+   * préstamos ya pagados; el activo con cartera, intereses y un préstamo saldado.
+   */
+  async function sembrarPrestamos(periodoId: string, esAnterior: boolean) {
+    const NOTA_DEMO = "Préstamo demo de la semilla";
+
+    type PagoDemo = { fecha: string; interes: number; capital: number; nota: string | null };
+
+    type PrestamoDemo = {
+      numeroPolla: string;
+      monto: number;
+      fechaDesembolso: string;
+      pagos: PagoDemo[];
+    };
+
+    const demo: PrestamoDemo[] = esAnterior
+      ? [
+          {
+            numeroPolla: "41",
+            monto: 1_000_000,
+            fechaDesembolso: "2026-01-10",
+            pagos: [
+              { fecha: "2026-03-10", interes: 50_000, capital: 500_000, nota: "Primer abono" },
+              { fecha: "2026-08-10", interes: 25_000, capital: 500_000, nota: "Saldo final" },
+            ],
+          },
+          {
+            numeroPolla: "47",
+            monto: 600_000,
+            fechaDesembolso: "2026-02-15",
+            pagos: [{ fecha: "2026-06-15", interes: 30_000, capital: 600_000, nota: "Pago total" }],
+          },
+        ]
+      : [
+          {
+            numeroPolla: "03",
+            monto: 800_000,
+            fechaDesembolso: "2026-12-05",
+            pagos: [
+              { fecha: "2026-12-15", interes: 40_000, capital: 0, nota: "Interés de diciembre" },
+            ],
+          },
+          {
+            numeroPolla: "07",
+            monto: 1_200_000,
+            fechaDesembolso: "2026-12-01",
+            pagos: [
+              {
+                fecha: "2026-12-10",
+                interes: 60_000,
+                capital: 200_000,
+                nota: "Interés y abono a capital",
+              },
+            ],
+          },
+          {
+            numeroPolla: "11",
+            monto: 500_000,
+            fechaDesembolso: "2026-12-08",
+            pagos: [],
+          },
+          {
+            numeroPolla: "16",
+            monto: 300_000,
+            fechaDesembolso: "2026-12-02",
+            pagos: [
+              { fecha: "2026-12-12", interes: 15_000, capital: 300_000, nota: "Préstamo saldado" },
+            ],
+          },
+        ];
+
+    const asignaciones = await db
+      .select({
+        socioId: schema.periodoSocios.socioId,
+        numeroPolla: schema.periodoSocios.numeroPolla,
+      })
+      .from(schema.periodoSocios)
+      .where(
+        and(eq(schema.periodoSocios.periodoId, periodoId), isNull(schema.periodoSocios.deletedAt)),
+      );
+
+    const socioPorNumero = new Map(
+      asignaciones.map((asignacion) => [asignacion.numeroPolla, asignacion.socioId]),
+    );
+
+    let creados = 0;
+    let pagosCreados = 0;
+
+    for (const item of demo) {
+      const socioId = socioPorNumero.get(item.numeroPolla);
+      if (!socioId) continue;
+
+      const [existente] = await db
+        .select({ id: schema.prestamos.id })
+        .from(schema.prestamos)
+        .where(
+          and(
+            eq(schema.prestamos.periodoId, periodoId),
+            eq(schema.prestamos.socioId, socioId),
+            eq(schema.prestamos.nota, NOTA_DEMO),
+            isNull(schema.prestamos.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (existente) continue;
+
+      const capitalPagado = item.pagos.reduce((total, pago) => total + pago.capital, 0);
+
+      await db.transaction(async (tx) => {
+        const [creado] = await tx
+          .insert(schema.prestamos)
+          .values({
+            periodoId,
+            socioId,
+            monto: item.monto,
+            tasaMensual: 5,
+            fechaDesembolso: item.fechaDesembolso,
+            saldoCapital: Math.max(0, item.monto - capitalPagado),
+            nota: NOTA_DEMO,
+          })
+          .returning({ id: schema.prestamos.id });
+
+        if (item.pagos.length > 0) {
+          await tx.insert(schema.prestamoPagos).values(
+            item.pagos.map((pago) => ({
+              prestamoId: creado.id,
+              fecha: pago.fecha,
+              interes: pago.interes,
+              capital: pago.capital,
+              nota: pago.nota,
+            })),
+          );
+        }
+      });
+
+      creados += 1;
+      pagosCreados += item.pagos.length;
+    }
+
+    console.log(
+      `  · préstamos ${esAnterior ? "del periodo anterior" : "del periodo activo"}: ${creados} préstamo(s), ${pagosCreados} abono(s) nuevos`,
+    );
+  }
+
+  /**
+   * Siembra bolsillos y movimientos espejo de los registros de negocio para que
+   * la conciliación quede en cero. La base inicial cubre los egresos y deja un
+   * colchón demo. Es idempotente: si el periodo ya tiene bolsillos, no hace nada.
+   */
+  async function sembrarBanco(periodoId: string, esAnterior: boolean) {
+    const [existente] = await db
+      .select({ id: schema.bolsillos.id })
+      .from(schema.bolsillos)
+      .where(and(eq(schema.bolsillos.periodoId, periodoId), isNull(schema.bolsillos.deletedAt)))
+      .limit(1);
+
+    if (existente) {
+      console.log(
+        `  · banco ${esAnterior ? "del periodo anterior" : "del periodo activo"} ya existe`,
+      );
+      return;
+    }
+
+    const pagosPeriodo = await db
+      .select({ monto: schema.pagos.monto, concepto: schema.pagos.concepto })
+      .from(schema.pagos)
+      .where(and(eq(schema.pagos.periodoId, periodoId), isNull(schema.pagos.deletedAt)));
+
+    let ahorros = 0;
+    let polla = 0;
+
+    for (const pago of pagosPeriodo) {
+      if (pago.concepto === "ahorro") ahorros += pago.monto;
+      if (pago.concepto === "polla") polla += pago.monto;
+    }
+
+    const morasPagadas = await db
+      .select({ montoFinal: schema.moras.montoFinal })
+      .from(schema.moras)
+      .innerJoin(schema.cuotas, eq(schema.moras.cuotaId, schema.cuotas.id))
+      .where(
+        and(
+          eq(schema.cuotas.periodoId, periodoId),
+          eq(schema.moras.pagada, true),
+          isNull(schema.moras.deletedAt),
+          isNull(schema.cuotas.deletedAt),
+        ),
+      );
+
+    const mora = morasPagadas.reduce((total, fila) => total + fila.montoFinal, 0);
+
+    const rifasPeriodo = await db
+      .select({
+        id: schema.rifas.id,
+        valorBoleta: schema.rifas.valorBoleta,
+        premio: schema.rifas.premio,
+      })
+      .from(schema.rifas)
+      .where(and(eq(schema.rifas.periodoId, periodoId), isNull(schema.rifas.deletedAt)));
+
+    const idsRifas = rifasPeriodo.map((rifa) => rifa.id);
+
+    const boletasPagadas =
+      idsRifas.length > 0
+        ? await db
+            .select({ rifaId: schema.rifaBoletas.rifaId })
+            .from(schema.rifaBoletas)
+            .where(
+              and(
+                inArray(schema.rifaBoletas.rifaId, idsRifas),
+                eq(schema.rifaBoletas.pagada, true),
+                isNull(schema.rifaBoletas.deletedAt),
+              ),
+            )
+        : [];
+
+    const valorPorRifa = new Map(rifasPeriodo.map((rifa) => [rifa.id, rifa.valorBoleta]));
+    const rifasPagadas = boletasPagadas.reduce(
+      (total, boleta) => total + (valorPorRifa.get(boleta.rifaId) ?? 0),
+      0,
+    );
+    const premiosRifas = rifasPeriodo.reduce((total, rifa) => total + rifa.premio, 0);
+
+    const sorteos = await db
+      .select({ premio: schema.pollaSorteos.premio })
+      .from(schema.pollaSorteos)
+      .where(
+        and(eq(schema.pollaSorteos.periodoId, periodoId), isNull(schema.pollaSorteos.deletedAt)),
+      );
+
+    const premiosPolla = sorteos.reduce((total, sorteo) => total + sorteo.premio, 0);
+
+    const prestamosPeriodo = await db
+      .select({ id: schema.prestamos.id, monto: schema.prestamos.monto })
+      .from(schema.prestamos)
+      .where(and(eq(schema.prestamos.periodoId, periodoId), isNull(schema.prestamos.deletedAt)));
+
+    const idsPrestamos = prestamosPeriodo.map((prestamo) => prestamo.id);
+
+    const pagosPrestamo =
+      idsPrestamos.length > 0
+        ? await db
+            .select({
+              interes: schema.prestamoPagos.interes,
+              capital: schema.prestamoPagos.capital,
+            })
+            .from(schema.prestamoPagos)
+            .where(
+              and(
+                inArray(schema.prestamoPagos.prestamoId, idsPrestamos),
+                isNull(schema.prestamoPagos.deletedAt),
+              ),
+            )
+        : [];
+
+    const intereses = pagosPrestamo.reduce((total, pago) => total + pago.interes, 0);
+    const capitalRecuperado = pagosPrestamo.reduce((total, pago) => total + pago.capital, 0);
+    const capitalPrestado = prestamosPeriodo.reduce((total, prestamo) => total + prestamo.monto, 0);
+
+    const ingresosNegocio = ahorros + polla + rifasPagadas + mora + intereses + capitalRecuperado;
+    const egresosNegocio = premiosPolla + premiosRifas + capitalPrestado;
+    const baseInicial = Math.max(0, egresosNegocio - ingresosNegocio) + 1_000_000;
+    const gastoDemo = esAnterior ? 180_000 : 120_000;
+    const fechaCorte = esAnterior ? "2026-11-30" : "2026-12-15";
+
+    await db.transaction(async (tx) => {
+      const [efectivo] = await tx
+        .insert(schema.bolsillos)
+        .values({
+          periodoId,
+          nombre: "Efectivo",
+          tipo: "efectivo",
+          saldo: 0,
+          nota: "Dinero en mano (demo)",
+        })
+        .returning({ id: schema.bolsillos.id });
+
+      const [banco] = await tx
+        .insert(schema.bolsillos)
+        .values({
+          periodoId,
+          nombre: "Cuenta Bancolombia",
+          tipo: "banco",
+          saldo: 0,
+          nota: "Cuenta de ahorros (demo)",
+        })
+        .returning({ id: schema.bolsillos.id });
+
+      const filas: (typeof schema.movimientos.$inferInsert)[] = [];
+      let saldoEfectivo = 0;
+
+      function ingreso(monto: number, concepto: string, referencia: string, motivo: string) {
+        if (monto <= 0) return;
+        filas.push({
+          periodoId,
+          bolsilloId: efectivo.id,
+          tipo: "ingreso",
+          monto,
+          concepto,
+          referencia,
+          motivo,
+          fecha: fechaCorte,
+        });
+        saldoEfectivo += monto;
+      }
+
+      function egreso(monto: number, concepto: string, referencia: string, motivo: string) {
+        if (monto <= 0) return;
+        filas.push({
+          periodoId,
+          bolsilloId: efectivo.id,
+          tipo: "egreso",
+          monto,
+          concepto,
+          referencia,
+          motivo,
+          fecha: fechaCorte,
+        });
+        saldoEfectivo -= monto;
+      }
+
+      ingreso(baseInicial, "otro", "Base inicial", "Dinero con el que arranca la natillera (demo)");
+      ingreso(ahorros, "ahorro", "Ahorros del periodo", "Movimiento espejo de los ahorros (demo)");
+      ingreso(polla, "polla", "Polla del periodo", "Movimiento espejo de la polla (demo)");
+      ingreso(rifasPagadas, "rifa", "Boletas pagadas", "Movimiento espejo de las rifas (demo)");
+      ingreso(mora, "mora", "Mora pagada", "Movimiento espejo de la mora (demo)");
+      ingreso(intereses, "prestamo", "Intereses", "Intereses cobrados de préstamos (demo)");
+      ingreso(
+        capitalRecuperado,
+        "prestamo",
+        "Capital recuperado",
+        "Abonos a capital de préstamos (demo)",
+      );
+
+      egreso(premiosPolla, "premio", "Premios de polla", "Premios pagados de la polla (demo)");
+      egreso(premiosRifas, "premio", "Premios de rifas", "Premios pagados de las rifas (demo)");
+      egreso(capitalPrestado, "prestamo", "Préstamos desembolsados", "Capital prestado (demo)");
+      egreso(gastoDemo, "gasto", "Gastos de reunión", "Papelería y logística (demo)");
+
+      const transferencia = Math.round((saldoEfectivo * 0.6) / 1000) * 1000;
+
+      if (transferencia > 0) {
+        filas.push({
+          periodoId,
+          bolsilloId: efectivo.id,
+          tipo: "transferencia",
+          monto: transferencia,
+          bolsilloDestinoId: banco.id,
+          concepto: "otro",
+          referencia: "Traslado a la cuenta",
+          motivo: "Parte del dinero se guarda en el banco (demo)",
+          fecha: fechaCorte,
+        });
+        saldoEfectivo -= transferencia;
+      }
+
+      await tx.insert(schema.movimientos).values(filas);
+
+      await tx
+        .update(schema.bolsillos)
+        .set({ saldo: saldoEfectivo, updatedAt: new Date() })
+        .where(eq(schema.bolsillos.id, efectivo.id));
+
+      await tx
+        .update(schema.bolsillos)
+        .set({ saldo: transferencia, updatedAt: new Date() })
+        .where(eq(schema.bolsillos.id, banco.id));
+    });
+
+    console.log(
+      `  · banco ${esAnterior ? "del periodo anterior" : "del periodo activo"}: 2 bolsillo(s), movimientos espejo y base inicial ${baseInicial}`,
+    );
+  }
+
   async function crearUsuario(credenciales: Credenciales) {
     const [existente] = await db
       .select()
@@ -600,6 +976,12 @@ async function main() {
 
   await sembrarRifas(periodoAnterior.id, true);
   await sembrarRifas(periodoActual.id, false);
+
+  await sembrarPrestamos(periodoAnterior.id, true);
+  await sembrarPrestamos(periodoActual.id, false);
+
+  await sembrarBanco(periodoAnterior.id, true);
+  await sembrarBanco(periodoActual.id, false);
 
   const [primerSocio] = await db
     .select({
