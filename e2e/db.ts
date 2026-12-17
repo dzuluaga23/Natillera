@@ -59,6 +59,47 @@ export async function eliminarAdminTemporal(username: string) {
 
 export const CLAVE_TEMPORAL_E2E = CLAVE_TEMPORAL;
 
+/** Devuelve el id del periodo demo con el estado indicado. */
+export async function idPeriodoE2E(estado: "activo" | "cerrado"): Promise<string> {
+  const cliente = crearCliente();
+  await cliente.connect();
+
+  try {
+    const { rows } = await cliente.query<{ id: string }>(
+      `select id from periodos
+       where estado = $1 and deleted_at is null
+       order by fecha_inicio desc
+       limit 1`,
+      [estado],
+    );
+
+    if (!rows[0]) {
+      throw new Error(`No hay un periodo ${estado} para las pruebas E2E.`);
+    }
+
+    return rows[0].id;
+  } finally {
+    await cliente.end();
+  }
+}
+
+/** Borra un socio de prueba (asignaciones y registro) creado por el E2E. */
+export async function limpiarSocioE2E(nombre: string) {
+  const cliente = crearCliente();
+  await cliente.connect();
+
+  try {
+    await cliente.query(
+      `delete from periodo_socios
+       where socio_id in (select id from socios where nombre = $1)`,
+      [nombre],
+    );
+    await cliente.query(`delete from socios where nombre = $1`, [nombre]);
+  } finally {
+    await cliente.end();
+  }
+}
+
 const PERIODO_ACTIVO = `(
   select id from periodos
   where estado = 'activo' and deleted_at is null
