@@ -7,7 +7,7 @@ Aplicación web mobile-first para administrar una natillera: ahorros y mora, pol
 - Zona horaria: `America/Bogota`
 - Periodos: diciembre a noviembre, 12 cuotas mensuales
 
-> **Estado:** Sprints 0, 1 y 2 completados sobre **Supabase**. Sprint 2 agregó los sorteos mensuales de polla y las rifas. Los módulos pendientes aparecen como "Pronto" en la navegación.
+> **Estado:** Sprints 0, 1, 2 y 3 completados sobre **Supabase**. El Sprint 3 agregó préstamos con intereses y abonos, y el banco con bolsillos, movimientos y conciliación. Los módulos pendientes aparecen como "Pronto" en la navegación.
 
 ## Stack
 
@@ -55,6 +55,7 @@ La semilla crea:
 - Periodo `Natillera 2025-2026` (cerrado) y `Natillera 2026-2027` (activo).
 - 25 socios ficticios con **25 números de polla dispersos** entre los 100 posibles (`03`, `07`, `11`, …).
 - Cuota de ahorro demo de `$50.000`, mora base `$5.000` y polla `$10.000`.
+- Préstamos demo con abonos (cartera activa y préstamos ya pagados) y dos bolsillos por periodo (`Efectivo` y `Cuenta Bancolombia`) con movimientos espejo para que la conciliación cuadre en cero.
 
 ## Variables de entorno
 
@@ -118,6 +119,8 @@ src/
     layout/               AppShell, navegación, selector de periodo
     polla/                Padrón 00–99 y diálogo de sorteos
     rifas/                Lista de rifas, boletas y reparto
+    prestamos/            Préstamos, abonos y diálogos
+    banco/                Bolsillos, movimientos, ajustes y conciliación
     ui/                   Componentes shadcn/ui (Base UI)
   db/
     schema.ts             Esquema Drizzle
@@ -125,7 +128,9 @@ src/
   lib/                    Auth, sesión, permisos, dinero, periodos
   modules/
     ahorros/domain/       Reglas de mora y tests
+    banco/                Conciliación esperada y tests
     polla/                Números 00–99, sorteos y premios
+    prestamos/            Interés, saldo de capital y tests
     rifas/                Reparto de boletas y ganancia
 drizzle/                  Migraciones SQL generadas
 e2e/                      Pruebas Playwright
@@ -142,6 +147,8 @@ e2e/                      Pruebas Playwright
 - **Sorteos de polla:** un resultado por mes. El admin registra las dos últimas cifras de la Lotería de Medellín y el sistema busca al socio con ese número. El recaudo sugerido es socios activos × valor de la polla. Si el ganador existe y estaba al día (pagó su polla del mes), el premio sugerido es la mitad del recaudo y la otra mitad pasa a ganancia; si no cayó o el ganador no estaba al día, todo el recaudo es ganancia. Premio y ganancia se pueden sobrescribir; el resultado se puede editar o borrar (baja lógica).
 - **Rifas:** 100 números (00–99) sin repetir y repartidos entre los socios activos: cada uno recibe su número de polla más números libres al azar hasta `floor(100 / socios)`. Con 25 socios son 4 boletas por cabeza y los sobrantes se asignan a los primeros. El admin puede cambiar el dueño de una boleta, marcarla pagada, reassignar al azar, editar la rifa y darla de baja. La ganancia de la rifa se reparte por igual.
 - **Polla y rifas del socio:** el socio consulta el padrón completo, los sorteos y premios, sus boletas, lo que debe y su parte de la ganancia en modo solo lectura.
+- **Préstamos:** capital y tasa mensual por préstamo (5% por defecto, editable). El interés sugerido se calcula sobre el saldo de capital y es ganancia común. Los abonos registran interés y/o capital; el saldo de capital se mantiene al día y un préstamo queda pagado cuando llega a cero. El capital original solo se cambia si aún no hay abonos. Todo se puede editar o dar de baja con auditoría, y el socio ve sus préstamos y abonos en solo lectura.
+- **Banco y conciliación:** bolsillos por periodo (`efectivo`, `banco`, `billetera`, `otro`) con saldo mantenido por movimientos de ingreso, egreso y transferencia. Un ajuste de saldo deja un movimiento auditado; eliminar un movimiento revierte los saldos y un bolsillo solo se elimina si está en cero. La conciliación compara el dinero en bolsillos contra lo registrado (ahorros, polla, rifas pagadas, mora pagada, intereses, capital recuperado, menos premios de polla/rifas y capital prestado, más movimientos manuales de gasto/ajuste/otro). La cartera prestada es la suma de los saldos de capital.
 
 ## Sprints
 
@@ -150,7 +157,7 @@ e2e/                      Pruebas Playwright
 | 0      | Fundaciones: DB, auth, diseño, shell, docs             | ✅     |
 | 1      | Socios, configuración, ahorros y mora, administradores | ✅     |
 | 2      | Polla (sorteos) y rifas                                | ✅     |
-| 3      | Préstamos y banco/conciliación                         | ⏳     |
+| 3      | Préstamos y banco/conciliación                         | ✅     |
 | 4      | Liquidación, PDF, auditoría, exportaciones             | ⏳     |
 
 ## Git
