@@ -97,3 +97,86 @@ export async function limpiarRifaE2E(nombre: string) {
     await cliente.end();
   }
 }
+
+/** Borra un préstamo de prueba con sus abonos (datos creados por el E2E). */
+export async function limpiarPrestamoE2E(nota: string) {
+  const cliente = crearCliente();
+  await cliente.connect();
+
+  try {
+    await cliente.query(
+      `delete from prestamo_pagos
+       where prestamo_id in (select id from prestamos where nota = $1)`,
+      [nota],
+    );
+    await cliente.query(`delete from prestamos where nota = $1`, [nota]);
+  } finally {
+    await cliente.end();
+  }
+}
+
+/**
+ * Borra un movimiento de prueba y revierte su efecto en los saldos.
+ * Si el movimiento ya fue eliminado desde la UI, solo lo borra.
+ */
+export async function limpiarMovimientoE2E(referencia: string) {
+  const cliente = crearCliente();
+  await cliente.connect();
+
+  try {
+    await cliente.query("begin");
+
+    const { rows } = await cliente.query<{
+      id: string;
+      bolsillo_id: string;
+      tipo: string;
+      monto: string;
+      bolsillo_destino_id: string | null;
+      deleted_at: string | null;
+    }>(
+      `select id, bolsillo_id, tipo, monto, bolsillo_destino_id, deleted_at
+       from movimientos where referencia = $1`,
+      [referencia],
+    );
+
+    for (const fila of rows) {
+      const monto = Number(fila.monto);
+
+      if (!fila.deleted_at) {
+        if (fila.tipo === "ingreso") {
+          await cliente.query(`update bolsillos set saldo = saldo - $1 where id = $2`, [
+            monto,
+            fila.bolsillo_id,
+          ]);
+        }
+
+        if (fila.tipo === "egreso") {
+          await cliente.query(`update bolsillos set saldo = saldo + $1 where id = $2`, [
+            monto,
+            fila.bolsillo_id,
+          ]);
+        }
+
+        if (fila.tipo === "transferencia" && fila.bolsillo_destino_id) {
+          await cliente.query(`update bolsillos set saldo = saldo + $1 where id = $2`, [
+            monto,
+            fila.bolsillo_id,
+          ]);
+          await cliente.query(`update bolsillos set saldo = saldo - $1 where id = $2`, [
+            monto,
+            fila.bolsillo_destino_id,
+          ]);
+        }
+      }
+
+      await cliente.query(`delete from movimientos where id = $1`, [fila.id]);
+    }
+
+    await cliente.query("commit");
+  } catch (error) {
+    await cliente.query("rollback");
+    throw error;
+  } finally {
+    await cliente.end();
+  }
+}
