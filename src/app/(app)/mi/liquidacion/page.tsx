@@ -1,9 +1,10 @@
-import { AlertTriangle, Info, Percent, Scale, Ticket, Wallet } from "lucide-react";
+import { AlertTriangle, FileDown, Info, Percent, Scale, Ticket, Wallet } from "lucide-react";
 import type { Metadata } from "next";
 import { LinkButton } from "@/components/common/link-button";
 import { StatCard } from "@/components/common/stat-card";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { formatCOP } from "@/lib/money";
 import { cargarPeriodoSeleccionado } from "@/lib/periodo-seleccionado";
 import { requireSocio } from "@/lib/session";
@@ -91,9 +92,18 @@ export default async function MiLiquidacionPage({ searchParams }: MiLiquidacionP
         title="Mi liquidación"
         description={`Periodo ${vista.periodo.nombre} · número de polla ${socio.numeroPolla}. Tus ahorros más tu parte de las ganancias, menos tus deudas pendientes.`}
         actions={
-          <Badge variant="outline" className="h-8 px-2.5">
-            {ETIQUETA_ESTADO[vista.periodo.estado] ?? vista.periodo.estado}
-          </Badge>
+          <>
+            <Badge variant="outline" className="h-8 px-2.5">
+              {ETIQUETA_ESTADO[vista.periodo.estado] ?? vista.periodo.estado}
+            </Badge>
+            <a
+              href={`/api/pdf/estado-cuenta/${session.user.socioId}?periodo=${periodo.id}`}
+              className={cn(buttonVariants({ variant: "default", size: "lg" }), "h-9")}
+            >
+              <FileDown className="size-4" />
+              Descargar PDF
+            </a>
+          </>
         }
       />
 

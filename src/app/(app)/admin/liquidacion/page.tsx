@@ -1,9 +1,20 @@
-import { AlertTriangle, Info, Percent, Scale, Ticket, Wallet } from "lucide-react";
+import {
+  AlertTriangle,
+  FileDown,
+  FileSpreadsheet,
+  FileText,
+  Info,
+  Percent,
+  Scale,
+  Ticket,
+  Wallet,
+} from "lucide-react";
 import type { Metadata } from "next";
 import { StatCard } from "@/components/common/stat-card";
 import { EstadoPeriodo } from "@/components/configuracion/estado-periodo";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -71,9 +82,26 @@ export default async function LiquidacionAdminPage({ searchParams }: Liquidacion
         title="Cierre del periodo"
         description="Ahorros acumulados + parte igual de las ganancias comunes − deudas pendientes. Los premios de polla no se suman: ya se pagaron en su mes."
         actions={
-          <Badge variant="outline" className="h-8 px-2.5">
-            {vista.periodo.nombre} · {ETIQUETA_ESTADO[vista.periodo.estado] ?? vista.periodo.estado}
-          </Badge>
+          <>
+            <Badge variant="outline" className="h-8 px-2.5">
+              {vista.periodo.nombre} ·{" "}
+              {ETIQUETA_ESTADO[vista.periodo.estado] ?? vista.periodo.estado}
+            </Badge>
+            <a
+              href={`/api/pdf/liquidacion?periodo=${vista.periodo.id}`}
+              className={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-8")}
+            >
+              <FileText className="size-4" />
+              Resumen PDF
+            </a>
+            <a
+              href={`/api/exportar/liquidacion?periodo=${vista.periodo.id}`}
+              className={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-8")}
+            >
+              <FileSpreadsheet className="size-4" />
+              Exportar CSV
+            </a>
+          </>
         }
       />
 
@@ -242,6 +270,7 @@ export default async function LiquidacionAdminPage({ searchParams }: Liquidacion
                 <TableHead className="text-right">Ganancias</TableHead>
                 <TableHead className="text-right">Deudas</TableHead>
                 <TableHead className="text-right">Total</TableHead>
+                <TableHead className="text-right">Estado de cuenta</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -292,6 +321,16 @@ export default async function LiquidacionAdminPage({ searchParams }: Liquidacion
                   >
                     {formatCOP(socio.total)}
                   </TableCell>
+                  <TableCell className="text-right">
+                    <a
+                      href={`/api/pdf/estado-cuenta/${socio.socioId}?periodo=${vista.periodo.id}`}
+                      aria-label={`Estado de cuenta PDF de ${socio.nombre}`}
+                      className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-8")}
+                    >
+                      <FileDown className="size-3.5" />
+                      PDF
+                    </a>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -315,6 +354,7 @@ export default async function LiquidacionAdminPage({ searchParams }: Liquidacion
                 >
                   {formatCOP(resumen.totalAEntregar)}
                 </TableCell>
+                <TableCell />
               </TableRow>
             </TableFooter>
           </Table>

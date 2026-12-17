@@ -1,11 +1,13 @@
-import { CalendarRange, Info, Lock, Settings, Users, Wallet } from "lucide-react";
+import { CalendarRange, FileSpreadsheet, Info, Lock, Settings, Users, Wallet } from "lucide-react";
 import type { Metadata } from "next";
 import { MatrizAhorros } from "@/components/ahorros/matriz-ahorros";
 import { LinkButton } from "@/components/common/link-button";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { cargarPeriodoSeleccionado } from "@/lib/periodo-seleccionado";
 import { requireAdmin } from "@/lib/session";
+import { cn } from "@/lib/utils";
 import { cargarMatrizAhorros } from "@/modules/ahorros/queries";
 
 export const metadata: Metadata = {
@@ -78,6 +80,13 @@ export default async function AhorrosPage({ searchParams }: AhorrosPageProps) {
               <Settings className="size-4" />
               Parámetros
             </LinkButton>
+            <a
+              href={`/api/exportar/ahorros?periodo=${periodo.id}`}
+              className={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-8")}
+            >
+              <FileSpreadsheet className="size-4" />
+              Exportar CSV
+            </a>
           </>
         }
       />
