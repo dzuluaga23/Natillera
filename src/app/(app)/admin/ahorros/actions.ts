@@ -26,6 +26,8 @@ function revalidar() {
   revalidatePath("/admin");
   revalidatePath("/mi/ahorros");
   revalidatePath("/mi");
+  revalidatePath("/admin/liquidacion");
+  revalidatePath("/mi/liquidacion");
 }
 
 /**

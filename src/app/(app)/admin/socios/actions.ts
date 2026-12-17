@@ -22,6 +22,8 @@ function revalidar() {
   revalidatePath("/admin");
   revalidatePath("/mi");
   revalidatePath("/mi/polla");
+  revalidatePath("/admin/liquidacion");
+  revalidatePath("/mi/liquidacion");
 }
 
 async function ocupadosDelPeriodo(periodoId: string): Promise<Ocupado[]> {

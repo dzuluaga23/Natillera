@@ -25,6 +25,8 @@ function revalidarPeriodos() {
   revalidatePath("/admin");
   revalidatePath("/mi");
   revalidatePath("/mi/ahorros");
+  revalidatePath("/admin/liquidacion");
+  revalidatePath("/mi/liquidacion");
 }
 
 function primerError(issues: { message: string }[] | undefined, respaldo: string) {

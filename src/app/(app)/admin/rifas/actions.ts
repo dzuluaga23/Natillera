@@ -27,6 +27,8 @@ function revalidar() {
   revalidatePath("/admin");
   revalidatePath("/mi/rifas");
   revalidatePath("/mi");
+  revalidatePath("/admin/liquidacion");
+  revalidatePath("/mi/liquidacion");
 }
 
 function primerError(issues: { message: string }[] | undefined, respaldo: string) {

@@ -70,7 +70,6 @@ export const adminNav: NavItem[] = [
     label: "Liquidación",
     icon: Scale,
     description: "Cierre del periodo y estados de cuenta",
-    soon: true,
   },
 ];
 
@@ -110,7 +109,6 @@ export const socioNav: NavItem[] = [
     label: "Mi liquidación",
     icon: Scale,
     description: "Proyección de tu cierre de año",
-    soon: true,
   },
 ];
 
