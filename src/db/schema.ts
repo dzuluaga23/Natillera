@@ -308,6 +308,147 @@ export const rifaBoletas = pgTable(
   ],
 );
 
+/**
+ * Bolsillos: lugares donde está el dinero real (efectivo, banco, billetera).
+ * El saldo se mantiene al día con cada movimiento y se puede ajustar a mano.
+ */
+export const bolsillos = pgTable(
+  "bolsillos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    periodoId: uuid("periodo_id")
+      .notNull()
+      .references(() => periodos.id, { onDelete: "cascade" }),
+    nombre: text("nombre").notNull(),
+    /** efectivo | banco | billetera | otro */
+    tipo: text("tipo").notNull().default("efectivo"),
+    saldo: bigint("saldo", { mode: "number" }).notNull().default(0),
+    activo: boolean("activo").notNull().default(true),
+    nota: text("nota"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
+  },
+  (table) => [
+    uniqueIndex("bolsillos_periodo_nombre_uq")
+      .on(table.periodoId, table.nombre)
+      .where(sql`${table.deletedAt} is null`),
+    index("bolsillos_periodo_idx").on(table.periodoId),
+    check(
+      "bolsillos_tipo_valido",
+      sql`${table.tipo} in ('efectivo', 'banco', 'billetera', 'otro')`,
+    ),
+    check("bolsillos_saldo_no_negativo", sql`${table.saldo} >= 0`),
+  ],
+);
+
+/** Movimientos de dinero entre bolsillos o hacia/desde el exterior. */
+export const movimientos = pgTable(
+  "movimientos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    periodoId: uuid("periodo_id")
+      .notNull()
+      .references(() => periodos.id, { onDelete: "cascade" }),
+    bolsilloId: uuid("bolsillo_id")
+      .notNull()
+      .references(() => bolsillos.id, { onDelete: "restrict" }),
+    /** ingreso | egreso | transferencia */
+    tipo: text("tipo").notNull(),
+    monto: bigint("monto", { mode: "number" }).notNull(),
+    bolsilloDestinoId: uuid("bolsillo_destino_id").references(() => bolsillos.id, {
+      onDelete: "restrict",
+    }),
+    /** ahorro | polla | rifa | mora | prestamo | premio | gasto | ajuste | otro */
+    concepto: text("concepto").notNull().default("otro"),
+    referencia: text("referencia"),
+    motivo: text("motivo"),
+    fecha: date("fecha", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
+  },
+  (table) => [
+    index("movimientos_periodo_idx").on(table.periodoId),
+    index("movimientos_bolsillo_idx").on(table.bolsilloId),
+    index("movimientos_fecha_idx").on(table.fecha),
+    check("movimientos_tipo_valido", sql`${table.tipo} in ('ingreso', 'egreso', 'transferencia')`),
+    check("movimientos_monto_positivo", sql`${table.monto} > 0`),
+    check(
+      "movimientos_concepto_valido",
+      sql`${table.concepto} in ('ahorro', 'polla', 'rifa', 'mora', 'prestamo', 'premio', 'gasto', 'ajuste', 'otro')`,
+    ),
+    check(
+      "movimientos_transferencia_valida",
+      sql`(${table.tipo} = 'transferencia' and ${table.bolsilloDestinoId} is not null and ${table.bolsilloDestinoId} <> ${table.bolsilloId}) or (${table.tipo} <> 'transferencia' and ${table.bolsilloDestinoId} is null)`,
+    ),
+  ],
+);
+
+/** Préstamo de la natillera a un socio. `saldoCapital` se actualiza con cada abono. */
+export const prestamos = pgTable(
+  "prestamos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    periodoId: uuid("periodo_id")
+      .notNull()
+      .references(() => periodos.id, { onDelete: "cascade" }),
+    socioId: uuid("socio_id")
+      .notNull()
+      .references(() => socios.id, { onDelete: "restrict" }),
+    monto: bigint("monto", { mode: "number" }).notNull(),
+    /** Porcentaje mensual, por defecto 5. */
+    tasaMensual: integer("tasa_mensual").notNull().default(5),
+    fechaDesembolso: date("fecha_desembolso", { mode: "string" }).notNull(),
+    saldoCapital: bigint("saldo_capital", { mode: "number" }).notNull(),
+    nota: text("nota"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
+  },
+  (table) => [
+    index("prestamos_periodo_idx").on(table.periodoId),
+    index("prestamos_socio_idx").on(table.socioId),
+    check("prestamos_monto_positivo", sql`${table.monto} > 0`),
+    check("prestamos_tasa_rango", sql`${table.tasaMensual} between 0 and 100`),
+    check(
+      "prestamos_saldo_no_negativo",
+      sql`${table.saldoCapital} >= 0 and ${table.saldoCapital} <= ${table.monto}`,
+    ),
+  ],
+);
+
+/** Abonos de un préstamo: interés cobrado (ganancia) y capital devuelto. */
+export const prestamoPagos = pgTable(
+  "prestamo_pagos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    prestamoId: uuid("prestamo_id")
+      .notNull()
+      .references(() => prestamos.id, { onDelete: "cascade" }),
+    fecha: date("fecha", { mode: "string" }).notNull(),
+    interes: bigint("interes", { mode: "number" }).notNull().default(0),
+    capital: bigint("capital", { mode: "number" }).notNull().default(0),
+    nota: text("nota"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
+  },
+  (table) => [
+    index("prestamo_pagos_prestamo_idx").on(table.prestamoId),
+    index("prestamo_pagos_fecha_idx").on(table.fecha),
+    check(
+      "prestamo_pagos_valores_no_negativos",
+      sql`${table.interes} >= 0 and ${table.capital} >= 0`,
+    ),
+    check("prestamo_pagos_monto_positivo", sql`${table.interes} + ${table.capital} > 0`),
+  ],
+);
+
 export const auditoria = pgTable(
   "auditoria",
   {
@@ -416,4 +557,8 @@ export type Mora = typeof moras.$inferSelect;
 export type PollaSorteo = typeof pollaSorteos.$inferSelect;
 export type Rifa = typeof rifas.$inferSelect;
 export type RifaBoleta = typeof rifaBoletas.$inferSelect;
+export type Bolsillo = typeof bolsillos.$inferSelect;
+export type Movimiento = typeof movimientos.$inferSelect;
+export type Prestamo = typeof prestamos.$inferSelect;
+export type PrestamoPago = typeof prestamoPagos.$inferSelect;
 export type Usuario = typeof user.$inferSelect;
