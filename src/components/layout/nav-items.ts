@@ -124,7 +124,6 @@ export const adminFooterNav: NavItem[] = [
     label: "Auditoría",
     icon: History,
     description: "Historial de cambios y papelera",
-    soon: true,
   },
   {
     href: "/admin/administradores",
