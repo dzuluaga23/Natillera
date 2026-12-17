@@ -7,7 +7,7 @@ Aplicación web mobile-first para administrar una natillera: ahorros y mora, pol
 - Zona horaria: `America/Bogota`
 - Periodos: diciembre a noviembre, 12 cuotas mensuales
 
-> **Estado:** Sprints 0, 1, 2 y 3 completados sobre **Supabase**. El Sprint 3 agregó préstamos con intereses y abonos, y el banco con bolsillos, movimientos y conciliación. Los socios ya cuentan con papelera, eliminación global restaurable y restauración en el periodo. El Sprint 4 arrancó con la **liquidación del periodo** para admin y socios (proyección durante el año y cálculo de cierre); quedan pendientes el PDF de estados de cuenta, la auditoría visible y las exportaciones. Los módulos pendientes aparecen como "Pronto" en la navegación.
+> **Estado:** Sprints 0, 1, 2, 3 y 4 completados sobre **Supabase**. El Sprint 4 cerró la **liquidación del periodo** para admin y socios, los **estados de cuenta en PDF** (por socio y resumen general), las **exportaciones CSV** de ahorros y liquidación, y la pantalla de **auditoría y papelera** con filtros del historial y restauración de registros eliminados lógicamente. Todos los módulos del alcance están implementados.
 
 ## Stack
 
@@ -112,6 +112,8 @@ src/
       mi/                 Vistas de solo lectura del socio
       design/             Sistema de diseño
     api/auth/[...all]/    Handler de Better Auth
+    api/pdf/              Estado de cuenta por socio y resumen de liquidación (PDF)
+    api/exportar/         Exportaciones CSV de ahorros y liquidación
   components/
     auth/                 Formulario de login
     brand/                Logo
@@ -122,15 +124,17 @@ src/
     prestamos/            Préstamos, abonos y diálogos
     banco/                Bolsillos, movimientos, ajustes y conciliación
     socios/               Formulario, selector de número y papelera de socios
+    auditoria/            Papelera general del periodo
     ui/                   Componentes shadcn/ui (Base UI)
   db/
     schema.ts             Esquema Drizzle
     seed.ts               Semilla demo
-  lib/                    Auth, sesión, permisos, dinero, periodos
+  lib/                    Auth, sesión, permisos, dinero, periodos, CSV
   modules/
     ahorros/domain/       Reglas de mora y tests
+    auditoria/            Consultas del historial y de la papelera general
     banco/                Conciliación esperada y tests
-    liquidacion/          Cálculo de liquidación, consultas y tests
+    liquidacion/          Cálculo, estado de cuenta, PDF y tests
     polla/                Números 00–99, sorteos y premios
     prestamos/            Interés, saldo de capital y tests
     rifas/                Reparto de boletas y ganancia
@@ -153,6 +157,8 @@ e2e/                      Pruebas Playwright
 - **Préstamos:** capital y tasa mensual por préstamo (5% por defecto, editable). El interés sugerido se calcula sobre el saldo de capital y es ganancia común. Los abonos registran interés y/o capital; el saldo de capital se mantiene al día y un préstamo queda pagado cuando llega a cero. El capital original solo se cambia si aún no hay abonos. Todo se puede editar o dar de baja con auditoría, y el socio ve sus préstamos y abonos en solo lectura.
 - **Banco y conciliación:** bolsillos por periodo (`efectivo`, `banco`, `billetera`, `otro`) con saldo mantenido por movimientos de ingreso, egreso y transferencia. Un ajuste de saldo deja un movimiento auditado; eliminar un movimiento revierte los saldos y un bolsillo solo se elimina si está en cero. La conciliación compara el dinero en bolsillos contra lo registrado (ahorros, polla, rifas pagadas, mora pagada, intereses, capital recuperado, menos premios de polla/rifas y capital prestado, más movimientos manuales de gasto/ajuste/otro). La cartera prestada es la suma de los saldos de capital.
 - **Liquidación:** `ahorros acumulados + parte igual de las ganancias comunes − deudas pendientes`. Las ganancias comunes son mora recaudada, ganancia de polla, ganancia de rifas e intereses cobrados de préstamos; se reparten solo entre socios activos (los retirados conservan sus ahorros pero no reciben ganancias). Las deudas son ahorro y polla sin pagar, mora pendiente guardada, saldo de préstamos y boletas de rifa sin pagar. Durante el periodo activo es una proyección con las cuotas vencidas; al pasar a liquidación o cierre se incluyen todas las cuotas pendientes del año. Los premios de polla no se suman (ya se pagaron). El admin ve el cierre de todos los socios y controla el cambio de estado; el socio ve su proyección en solo lectura.
+- **Estados de cuenta y exportaciones:** el admin descarga estados de cuenta PDF por socio y un resumen general de la liquidación desde `/admin/liquidacion`, y exporta la matriz de ahorros y la liquidación a CSV desde sus vistas. El socio descarga su propio estado de cuenta desde `/mi/liquidacion` y no puede acceder a datos de otros socios (los endpoints validan sesión y propiedad). Los CSV usan UTF-8 con BOM y separador `;` para abrirlos directamente en Excel.
+- **Auditoría y papelera:** `/admin/auditoria` muestra el historial de cambios con usuario, fecha, acción, tabla y detalle antes/después en JSON, con filtros por tabla, acción y rango de fechas en hora de Bogotá. La pestaña de papelera reúne socios, asignaciones del periodo, pagos, movimientos de banco, sorteos, préstamos con sus abonos y rifas con sus boletas. Restaurar valida que el periodo esté activo y que no haya conflictos (pago duplicado, mes de sorteo ocupado, saldo insuficiente, etc.), reaplica los efectos en saldos o capital y deja registro en auditoría.
 
 ## Sprints
 
@@ -162,7 +168,7 @@ e2e/                      Pruebas Playwright
 | 1      | Socios, configuración, ahorros y mora, administradores | ✅     |
 | 2      | Polla (sorteos) y rifas                                | ✅     |
 | 3      | Préstamos y banco/conciliación                         | ✅     |
-| 4      | Liquidación, PDF, auditoría, exportaciones             | ⏳     |
+| 4      | Liquidación, PDF, auditoría, exportaciones             | ✅     |
 
 ## Git
 

@@ -22,7 +22,7 @@ Aplicación web **mobile-first**, en **español**, para administrar una natiller
 
 ## 2. Estado actual
 
-**Sprints 0, 1, 2 y 3 completados y base de datos en Supabase.** Existe:
+**Sprints 0, 1, 2, 3 y 4 completados y base de datos en Supabase.** Existe:
 
 - Esquema de base de datos y migraciones aplicadas en **Supabase PostgreSQL**.
 - Semilla demo idempotente con 2 periodos, 25 socios, 2 usuarios, ahorros/pagos/moras de ejemplo, préstamos y banco con bolsillos y movimientos.
@@ -39,20 +39,22 @@ Aplicación web **mobile-first**, en **español**, para administrar una natiller
 - **Préstamos** con interés mensual sugerido (5%) sobre el saldo de capital, abonos de interés/capital, edición, baja lógica, auditoría y vista del socio.
 - **Banco y conciliación** con bolsillos por periodo, movimientos de ingreso/egreso/transferencia, ajustes de saldo auditados, reversión al eliminar, cartera prestada y cuadre contra los registros del sistema.
 - **Liquidación del periodo** para admin y socio: ahorros + parte igual de ganancias comunes − deudas pendientes, proyección durante el periodo activo y cálculo de cierre al pasar a liquidación/cerrado. El admin ve el detalle por socio y controla el estado; el socio ve su propia proyección en solo lectura.
+- **Estados de cuenta en PDF y exportaciones CSV**: PDF por socio y resumen general de liquidación con `pdfkit`; exportación de la matriz de ahorros y de la liquidación a CSV (UTF-8 con BOM, separador `;`). El socio descarga su propio estado de cuenta y los endpoints validan sesión y propiedad.
+- **Auditoría y papelera**: historial de cambios con usuario, fecha, filtros por tabla/acción/rango de fechas (Bogotá), detalle antes/después en JSON; papelera de socios, asignaciones, pagos, movimientos, sorteos, préstamos con abonos y rifas con boletas, con restauración validada y auditada.
 - Vistas de socio de solo lectura para ahorros, mora, polla, rifas, préstamos y liquidación.
 - Página `/design` con paleta, tipografía y componentes.
-- Pruebas unitarias de dinero, periodos, mora, números de polla, sorteos, préstamos, conciliación y liquidación + E2E de login, permisos, socios, polla, rifas, ahorros, configuración, administradores, préstamos, banco y liquidación.
+- Pruebas unitarias de dinero, periodos, mora, números de polla, sorteos, préstamos, conciliación, liquidación, CSV y PDF + E2E de login, permisos, socios, polla, rifas, ahorros, configuración, administradores, préstamos, banco, liquidación, exportaciones y auditoría.
 - CI de GitHub Actions y documentación.
 
-Los módulos aún no implementados están marcados con `soon: true` en `src/components/layout/nav-items.ts`.
+Todos los módulos del alcance están implementados; no quedan entradas con `soon: true` en `src/components/layout/nav-items.ts`.
 
-| Sprint | Alcance                                              | Estado                 |
-| ------ | ---------------------------------------------------- | ---------------------- |
-| 0      | Fundaciones                                          | ✅                     |
-| 1      | Socios, configuración, ahorros/mora, administradores | ✅                     |
-| 2      | Polla (sorteos) y rifas                              | ✅                     |
-| 3      | Préstamos y banco/conciliación                       | ✅                     |
-| 4      | Liquidación, PDF, auditoría, exportaciones           | ⏳ (liquidación lista) |
+| Sprint | Alcance                                              | Estado |
+| ------ | ---------------------------------------------------- | ------ |
+| 0      | Fundaciones                                          | ✅     |
+| 1      | Socios, configuración, ahorros/mora, administradores | ✅     |
+| 2      | Polla (sorteos) y rifas                              | ✅     |
+| 3      | Préstamos y banco/conciliación                       | ✅     |
+| 4      | Liquidación, PDF, auditoría, exportaciones           | ✅     |
 
 ## 3. Stack y decisiones
 
@@ -113,6 +115,8 @@ src/app
   (app)/mi/*            → vistas del socio
   (app)/design          → sistema de diseño
   api/auth/[...all]     → handler de Better Auth
+  api/pdf/*             → estado de cuenta por socio y resumen de liquidación (PDF)
+  api/exportar/*        → exportaciones CSV de ahorros y liquidación
 src/components
   ui/                   → shadcn/ui (generados; no editar salvo necesidad)
   layout/               → AppShell, navegación, selector de periodo, PageHeader
@@ -125,6 +129,7 @@ src/components
   banco/                → bolsillos, movimientos y ajustes
   socios/               → formulario, selector y papelera de socios
   ahorros/              → matriz y diálogo de cuota
+  auditoria/            → papelera general del periodo
 src/db
   schema.ts             → tablas Drizzle + tablas de Better Auth
   seed.ts               → semilla demo
@@ -135,14 +140,17 @@ src/lib
   permissions.ts        → helpers de rol y ruta inicial
   money.ts              → formato y parseo COP
   periods.ts            → cálculo de los 12 meses, último viernes, atrasos
+  csv.ts                → generación de CSV (BOM UTF-8, separador `;`) y cabeceras
+  route-auth.ts         → guard `sesionActiva()` para endpoints PDF/CSV
 src/modules/<modulo>/domain → reglas puras y testeables
 src/modules/polla        → números 00–99, padrón, sorteos y premios
 src/modules/rifas        → reparto de boletas y ganancia
 src/modules/ahorros      → matriz, pagos y mora
 src/modules/prestamos    → interés, saldo de capital y abonos
 src/modules/banco        → bolsillos, movimientos y conciliación
-src/modules/liquidacion  → cálculo de liquidación y consultas reutilizando los módulos
+src/modules/liquidacion  → cálculo, consultas, estado de cuenta y PDF (pdfkit)
 src/modules/socios       → validaciones y consultas de papelera
+src/modules/auditoria    → consultas del historial y de la papelera general
 ```
 
 ### Sesión y autorización
@@ -219,13 +227,16 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 - **Baja de socio:** "Quitar del periodo" hace soft delete solo de `periodo_socios`; "Eliminar del registro" hace soft delete de `socios` y de sus `periodoSocios` activos en una transacción, con el mismo `deletedAt` para que restaurar no reviva asignaciones quitadas antes por separado. Restaurar valida que el nombre y el número sigan disponibles y todo queda auditado.
 - **Liquidación:** ahorros + parte de ganancias − deudas pendientes. Premios de polla no se suman (ya se pagaron). Las ganancias comunes usan los valores registrados: mora recaudada, ganancia de polla guardada, ganancia de rifas e intereses cobrados. Las deudas son ahorro y polla sin pagar, mora pendiente guardada (`moraFinal`), saldo de capital de préstamos y boletas de rifa sin pagar. El reparto usa `Math.floor(totalGanancias / sociosActivos)` y el sobrante se informa sin entregarse. En periodo `activo` es proyección: solo cuentan como deuda las cuotas con `fechaLimite < hoy`; en `en_liquidacion`/`cerrado` cuentan todas las cuotas pendientes. Un socio retirado solo responde por cuotas hasta su `fechaRetiro` y no recibe ganancias. La vista del socio muestra solo su propia fila; el admin ve la composición de ganancias, deudas y el detalle por socio.
 - **Periodos:** `activo` → `en_liquidacion` → `cerrado`. Los anteriores son solo lectura; reabrir exige confirmación y queda auditado.
+- **Estados de cuenta y exportaciones:** PDF por socio y resumen general generados en servidor con `pdfkit` (`serverExternalPackages: ["pdfkit"]` en `next.config.ts`); rutas `/api/pdf/estado-cuenta/[socioId]`, `/api/pdf/liquidacion`, `/api/exportar/ahorros`, `/api/exportar/liquidacion`. El socio solo puede descargar su propio estado de cuenta (403 si pide otro socioId); los endpoints de admin devuelven 403 a socios y 401 sin sesión. CSV con BOM UTF-8, separador `;`, comillas escapadas, `Cache-Control: no-store`.
+- **Auditoría y papelera general:** `/admin/auditoria` tiene pestañas `seccion=historial|papelera`; el historial filtra por `tabla`, `accion`, `desde` y `hasta` (días completos en Bogotá, `hasta` inclusivo), muestra hasta 100 cambios y el JSON antes/después. La papelera general cubre pagos, movimientos, sorteos, préstamos, abonos y rifas del periodo; restaurar exige periodo `activo`, valida conflictos (`pago` duplicado por cuota+concepto, mes de sorteo ocupado, egreso/transferencia con saldo suficiente, abono que supere el monto original, rifa con boletas activas, socio activo en el periodo), reaplica el efecto en saldos/capital, reactiva los hijos con el mismo `deletedAt` (abonos del préstamo, boletas de la rifa), inserta `auditoria` con acción `restaurar` y revalida las rutas de la app.
 
 ## 9. Pruebas y calidad
 
 - Reglas de negocio puras → `src/modules/<modulo>/domain/*.test.ts`.
 - Helpers → `src/lib/*.test.ts`.
-- Flujos críticos → `e2e/*.spec.ts` con Playwright (login, permisos, matriz, polla, rifas, préstamos, banco).
-- La suite corre con los proyectos `movil` (Pixel 7) y `escritorio` (Chrome) y dos workers; son 50 pruebas (74 unitarias).
+- Pruebas de generación → `src/lib/csv.test.ts` y `src/modules/liquidacion/pdf.test.ts` (smoke de PDF).
+- Flujos críticos → `e2e/*.spec.ts` con Playwright (login, permisos, matriz, polla, rifas, préstamos, banco, liquidación, exportaciones y auditoría).
+- La suite corre con los proyectos `movil` (Pixel 7) y `escritorio` (Chrome) y dos workers; son 56 pruebas (80 unitarias).
 - Para correr la suite contra un build de producción hay que desactivar el rate limiting de Better Auth: `$env:E2E="1"; npm run start`. En desarrollo no hace falta.
 - Los datos creados por E2E se limpian dentro del mismo test (`try/finally` con los helpers de `e2e/db.ts`); nunca en un `afterEach` compartido.
 - `biome.json` excluye `src/components/ui`, `drizzle/`, `public/` y artefactos. No reformatear componentes generados.
@@ -251,13 +262,9 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 - **No volver a postgres.js** mientras la app use el transaction pooler de Supabase (6543): encola consultas concurrentes en una conexión y el pooler las bloquea hasta ~2 minutos. Usar `pg.Pool` (`src/db/index.ts`), que maneja la cola correctamente.
 - **El encabezado de tabla de shadcn incluye un `<span class="sr-only">` absoluto.** Si el contenedor con `overflow-x-auto` no es `position: relative`, ese span escapa del recorte y ensancha el viewport móvil (~852 px), lo que rompe el tamaño del diálogo y los clics. Los wrappers de tablas con scroll deben llevar `relative` (ver `sorteos-polla.tsx`, `matriz-ahorros.tsx`, `mi/ahorros`).
 - Los diálogos altos usan `flex max-h-[92dvh] flex-col overflow-hidden` con cuerpo `overflow-y-auto` y `DialogFooter` fijo. Sin eso, los botones del pie quedan fuera de la pantalla en móvil.
-- En Playwright, los botones dentro de diálogos altos se activan con `press("Enter")` en vez de `click()`: el overlay de Base UI o el pie fuera de pantalla interceptan el puntero.
+- En Playwright, los botones dentro de diálogos altos se activan con `press("Enter")` en vez de `click()`: el overlay de Base UI o el pie fuera de pantalla interceptan el puntero. En páginas largas (p. ej. papelera) el clic puede ocurrir antes de la hidratación; usar reintento con `expect(async () => { ... }).toPass()` y `press("Enter")`.
 - Better Auth activa rate limiting en producción. La suite E2E completa lo agota; usar `E2E=1` solo en el servidor de pruebas.
 
-## 12. Siguiente paso (Sprint 4)
+## 12. Estado del proyecto
 
-Sprints 0–3 cerrados y la liquidación del periodo implementada (admin y socio). Pendiente para el próximo bloque:
-
-1. PDF de estados de cuenta por socio y resumen general.
-2. Auditoría visible (papelera general y restauración).
-3. Exportaciones (CSV/Excel) de ahorros, socios, préstamos, banco y liquidación.
+Sprints 0–4 cerrados: fundaciones, socios/configuración/ahorros/administradores, polla y rifas, préstamos y banco, y liquidación con PDF, exportaciones CSV y auditoría/papelera con restauración. No hay módulos pendientes con `soon` en la navegación.
