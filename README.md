@@ -7,7 +7,7 @@ Aplicación web mobile-first para administrar una natillera: ahorros y mora, pol
 - Zona horaria: `America/Bogota`
 - Periodos: diciembre a noviembre, 12 cuotas mensuales
 
-> **Estado:** Sprints 0, 1, 2 y 3 completados sobre **Supabase**. El Sprint 3 agregó préstamos con intereses y abonos, y el banco con bolsillos, movimientos y conciliación. Los socios ya cuentan con papelera, eliminación global restaurable y restauración en el periodo (pendiente del Sprint 1 cerrado). Los módulos restantes aparecen como "Pronto" en la navegación.
+> **Estado:** Sprints 0, 1, 2 y 3 completados sobre **Supabase**. El Sprint 3 agregó préstamos con intereses y abonos, y el banco con bolsillos, movimientos y conciliación. Los socios ya cuentan con papelera, eliminación global restaurable y restauración en el periodo. El Sprint 4 arrancó con la **liquidación del periodo** para admin y socios (proyección durante el año y cálculo de cierre); quedan pendientes el PDF de estados de cuenta, la auditoría visible y las exportaciones. Los módulos pendientes aparecen como "Pronto" en la navegación.
 
 ## Stack
 
@@ -130,6 +130,7 @@ src/
   modules/
     ahorros/domain/       Reglas de mora y tests
     banco/                Conciliación esperada y tests
+    liquidacion/          Cálculo de liquidación, consultas y tests
     polla/                Números 00–99, sorteos y premios
     prestamos/            Interés, saldo de capital y tests
     rifas/                Reparto de boletas y ganancia
@@ -151,6 +152,7 @@ e2e/                      Pruebas Playwright
 - **Polla y rifas del socio:** el socio consulta el padrón completo, los sorteos y premios, sus boletas, lo que debe y su parte de la ganancia en modo solo lectura.
 - **Préstamos:** capital y tasa mensual por préstamo (5% por defecto, editable). El interés sugerido se calcula sobre el saldo de capital y es ganancia común. Los abonos registran interés y/o capital; el saldo de capital se mantiene al día y un préstamo queda pagado cuando llega a cero. El capital original solo se cambia si aún no hay abonos. Todo se puede editar o dar de baja con auditoría, y el socio ve sus préstamos y abonos en solo lectura.
 - **Banco y conciliación:** bolsillos por periodo (`efectivo`, `banco`, `billetera`, `otro`) con saldo mantenido por movimientos de ingreso, egreso y transferencia. Un ajuste de saldo deja un movimiento auditado; eliminar un movimiento revierte los saldos y un bolsillo solo se elimina si está en cero. La conciliación compara el dinero en bolsillos contra lo registrado (ahorros, polla, rifas pagadas, mora pagada, intereses, capital recuperado, menos premios de polla/rifas y capital prestado, más movimientos manuales de gasto/ajuste/otro). La cartera prestada es la suma de los saldos de capital.
+- **Liquidación:** `ahorros acumulados + parte igual de las ganancias comunes − deudas pendientes`. Las ganancias comunes son mora recaudada, ganancia de polla, ganancia de rifas e intereses cobrados de préstamos; se reparten solo entre socios activos (los retirados conservan sus ahorros pero no reciben ganancias). Las deudas son ahorro y polla sin pagar, mora pendiente guardada, saldo de préstamos y boletas de rifa sin pagar. Durante el periodo activo es una proyección con las cuotas vencidas; al pasar a liquidación o cierre se incluyen todas las cuotas pendientes del año. Los premios de polla no se suman (ya se pagaron). El admin ve el cierre de todos los socios y controla el cambio de estado; el socio ve su proyección en solo lectura.
 
 ## Sprints
 

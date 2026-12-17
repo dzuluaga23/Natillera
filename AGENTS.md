@@ -38,20 +38,21 @@ Aplicación web **mobile-first**, en **español**, para administrar una natiller
 - **Rifas** con reparto automático de 100 boletas entre socios activos, edición de dueño/pago, reassignación al azar, ganancia repartida y vista del socio.
 - **Préstamos** con interés mensual sugerido (5%) sobre el saldo de capital, abonos de interés/capital, edición, baja lógica, auditoría y vista del socio.
 - **Banco y conciliación** con bolsillos por periodo, movimientos de ingreso/egreso/transferencia, ajustes de saldo auditados, reversión al eliminar, cartera prestada y cuadre contra los registros del sistema.
-- Vistas de socio de solo lectura para ahorros, mora, polla, rifas y préstamos.
+- **Liquidación del periodo** para admin y socio: ahorros + parte igual de ganancias comunes − deudas pendientes, proyección durante el periodo activo y cálculo de cierre al pasar a liquidación/cerrado. El admin ve el detalle por socio y controla el estado; el socio ve su propia proyección en solo lectura.
+- Vistas de socio de solo lectura para ahorros, mora, polla, rifas, préstamos y liquidación.
 - Página `/design` con paleta, tipografía y componentes.
-- Pruebas unitarias de dinero, periodos, mora, números de polla, sorteos, préstamos y conciliación + E2E de login, permisos, socios, polla, rifas, ahorros, configuración, administradores, préstamos y banco.
+- Pruebas unitarias de dinero, periodos, mora, números de polla, sorteos, préstamos, conciliación y liquidación + E2E de login, permisos, socios, polla, rifas, ahorros, configuración, administradores, préstamos, banco y liquidación.
 - CI de GitHub Actions y documentación.
 
 Los módulos aún no implementados están marcados con `soon: true` en `src/components/layout/nav-items.ts`.
 
-| Sprint | Alcance                                              | Estado |
-| ------ | ---------------------------------------------------- | ------ |
-| 0      | Fundaciones                                          | ✅     |
-| 1      | Socios, configuración, ahorros/mora, administradores | ✅     |
-| 2      | Polla (sorteos) y rifas                              | ✅     |
-| 3      | Préstamos y banco/conciliación                       | ✅     |
-| 4      | Liquidación, PDF, auditoría, exportaciones           | ⏳     |
+| Sprint | Alcance                                              | Estado                 |
+| ------ | ---------------------------------------------------- | ---------------------- |
+| 0      | Fundaciones                                          | ✅                     |
+| 1      | Socios, configuración, ahorros/mora, administradores | ✅                     |
+| 2      | Polla (sorteos) y rifas                              | ✅                     |
+| 3      | Préstamos y banco/conciliación                       | ✅                     |
+| 4      | Liquidación, PDF, auditoría, exportaciones           | ⏳ (liquidación lista) |
 
 ## 3. Stack y decisiones
 
@@ -140,6 +141,7 @@ src/modules/rifas        → reparto de boletas y ganancia
 src/modules/ahorros      → matriz, pagos y mora
 src/modules/prestamos    → interés, saldo de capital y abonos
 src/modules/banco        → bolsillos, movimientos y conciliación
+src/modules/liquidacion  → cálculo de liquidación y consultas reutilizando los módulos
 src/modules/socios       → validaciones y consultas de papelera
 ```
 
@@ -215,7 +217,7 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 - **Ganancias comunes:** mora + mitad/no premiada de polla + ganancia de rifas + intereses. Se dividen por igual entre socios **activos hasta el final**.
 - **Retiro:** devuelve solo ahorros (menos deudas), pierde ganancias y su número queda inactivo. No es eliminación.
 - **Baja de socio:** "Quitar del periodo" hace soft delete solo de `periodo_socios`; "Eliminar del registro" hace soft delete de `socios` y de sus `periodoSocios` activos en una transacción, con el mismo `deletedAt` para que restaurar no reviva asignaciones quitadas antes por separado. Restaurar valida que el nombre y el número sigan disponibles y todo queda auditado.
-- **Liquidación:** ahorros + parte de ganancias − deudas pendientes. Premios de polla no se suman (ya se pagaron).
+- **Liquidación:** ahorros + parte de ganancias − deudas pendientes. Premios de polla no se suman (ya se pagaron). Las ganancias comunes usan los valores registrados: mora recaudada, ganancia de polla guardada, ganancia de rifas e intereses cobrados. Las deudas son ahorro y polla sin pagar, mora pendiente guardada (`moraFinal`), saldo de capital de préstamos y boletas de rifa sin pagar. El reparto usa `Math.floor(totalGanancias / sociosActivos)` y el sobrante se informa sin entregarse. En periodo `activo` es proyección: solo cuentan como deuda las cuotas con `fechaLimite < hoy`; en `en_liquidacion`/`cerrado` cuentan todas las cuotas pendientes. Un socio retirado solo responde por cuotas hasta su `fechaRetiro` y no recibe ganancias. La vista del socio muestra solo su propia fila; el admin ve la composición de ganancias, deudas y el detalle por socio.
 - **Periodos:** `activo` → `en_liquidacion` → `cerrado`. Los anteriores son solo lectura; reabrir exige confirmación y queda auditado.
 
 ## 9. Pruebas y calidad
@@ -223,7 +225,7 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 - Reglas de negocio puras → `src/modules/<modulo>/domain/*.test.ts`.
 - Helpers → `src/lib/*.test.ts`.
 - Flujos críticos → `e2e/*.spec.ts` con Playwright (login, permisos, matriz, polla, rifas, préstamos, banco).
-- La suite corre con los proyectos `movil` (Pixel 7) y `escritorio` (Chrome) y dos workers; son 46 pruebas (68 unitarias).
+- La suite corre con los proyectos `movil` (Pixel 7) y `escritorio` (Chrome) y dos workers; son 50 pruebas (74 unitarias).
 - Para correr la suite contra un build de producción hay que desactivar el rate limiting de Better Auth: `$env:E2E="1"; npm run start`. En desarrollo no hace falta.
 - Los datos creados por E2E se limpian dentro del mismo test (`try/finally` con los helpers de `e2e/db.ts`); nunca en un `afterEach` compartido.
 - `biome.json` excluye `src/components/ui`, `drizzle/`, `public/` y artefactos. No reformatear componentes generados.
@@ -254,8 +256,8 @@ Verificar siempre contra el documento de requisitos antes de implementar.
 
 ## 12. Siguiente paso (Sprint 4)
 
-Sprint 3 implementado y pendiente del Sprint 1 cerrado (papelera de socios, eliminación global restaurable y restauración en el periodo). Pendiente para el próximo bloque:
+Sprints 0–3 cerrados y la liquidación del periodo implementada (admin y socio). Pendiente para el próximo bloque:
 
-1. Liquidación del periodo (ahorros + ganancias comunes − deudas pendientes).
-2. PDF de estados de cuenta.
-3. Auditoría visible (papelera general y restauración) y exportaciones.
+1. PDF de estados de cuenta por socio y resumen general.
+2. Auditoría visible (papelera general y restauración).
+3. Exportaciones (CSV/Excel) de ahorros, socios, préstamos, banco y liquidación.
