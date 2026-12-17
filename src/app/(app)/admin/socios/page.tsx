@@ -3,6 +3,8 @@ import { Search, Ticket, UserCheck, UserMinus, Users } from "lucide-react";
 import type { Metadata } from "next";
 import { StatCard } from "@/components/common/stat-card";
 import { PageHeader } from "@/components/layout/page-header";
+import { EliminarSocioDialog } from "@/components/socios/eliminar-socio-dialog";
+import { PapeleraSocios } from "@/components/socios/papelera-socios";
 import { QuitarSocioDialog } from "@/components/socios/quitar-socio-dialog";
 import { SocioDialog } from "@/components/socios/socio-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +24,7 @@ import { formatCOP, formatNumber } from "@/lib/money";
 import { cargarPeriodoSeleccionado } from "@/lib/periodo-seleccionado";
 import { requireAdmin } from "@/lib/session";
 import { TOTAL_NUMEROS_POLLA } from "@/modules/polla/domain/numero-polla";
+import { cargarPapeleraSocios } from "@/modules/socios/queries";
 
 export const metadata: Metadata = {
   title: "Socios y números de polla",
@@ -73,7 +76,14 @@ export default async function SociosPage({ searchParams }: SociosPageProps) {
     })
     .from(periodoSocios)
     .innerJoin(socios, eq(periodoSocios.socioId, socios.id))
-    .where(and(eq(periodoSocios.periodoId, periodo.id), isNull(periodoSocios.deletedAt), busqueda))
+    .where(
+      and(
+        eq(periodoSocios.periodoId, periodo.id),
+        isNull(periodoSocios.deletedAt),
+        isNull(socios.deletedAt),
+        busqueda,
+      ),
+    )
     .orderBy(periodoSocios.numeroPolla);
 
   const todos = filtro
@@ -83,8 +93,17 @@ export default async function SociosPage({ searchParams }: SociosPageProps) {
           estado: periodoSocios.estado,
         })
         .from(periodoSocios)
-        .where(and(eq(periodoSocios.periodoId, periodo.id), isNull(periodoSocios.deletedAt)))
+        .innerJoin(socios, eq(periodoSocios.socioId, socios.id))
+        .where(
+          and(
+            eq(periodoSocios.periodoId, periodo.id),
+            isNull(periodoSocios.deletedAt),
+            isNull(socios.deletedAt),
+          ),
+        )
     : filas;
+
+  const { sociosEliminados, asignacionesEliminadas } = await cargarPapeleraSocios(periodo.id);
 
   const activos = todos.filter((fila) => fila.estado === "activo").length;
   const retirados = todos.length - activos;
@@ -221,6 +240,7 @@ export default async function SociosPage({ searchParams }: SociosPageProps) {
                           nombre={fila.nombre}
                           numeroPolla={fila.numeroPolla}
                         />
+                        <EliminarSocioDialog socioId={fila.socioId} nombre={fila.nombre} />
                       </div>
                     </TableCell>
                   </TableRow>
@@ -235,6 +255,13 @@ export default async function SociosPage({ searchParams }: SociosPageProps) {
         Los números ocupados no se pueden repetir dentro del periodo. La base de datos también lo
         impide con una restricción CHECK y un índice único.
       </p>
+
+      <PapeleraSocios
+        periodoId={periodo.id}
+        periodoNombre={periodo.nombre}
+        sociosEliminados={sociosEliminados}
+        asignacionesEliminadas={asignacionesEliminadas}
+      />
     </div>
   );
 }

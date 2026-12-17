@@ -14,3 +14,12 @@ export function diasHasta(fecha: string, hoy = fechaHoyBogota()): number {
 
   return differenceInCalendarDays(destino, origen);
 }
+
+/** Formatea una fecha y hora en español, siempre en America/Bogota. */
+export function formatFechaHoraBogota(fecha: Date): string {
+  return new Intl.DateTimeFormat("es-CO", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "America/Bogota",
+  }).format(fecha);
+}
