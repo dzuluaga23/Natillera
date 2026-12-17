@@ -83,6 +83,29 @@ export async function idPeriodoE2E(estado: "activo" | "cerrado"): Promise<string
   }
 }
 
+/** Devuelve el id de un socio activo por nombre exacto. */
+export async function idSocioPorNombre(nombre: string): Promise<string> {
+  const cliente = crearCliente();
+  await cliente.connect();
+
+  try {
+    const { rows } = await cliente.query<{ id: string }>(
+      `select id from socios
+       where nombre = $1 and deleted_at is null
+       limit 1`,
+      [nombre],
+    );
+
+    if (!rows[0]) {
+      throw new Error(`No existe el socio activo "${nombre}" para las pruebas E2E.`);
+    }
+
+    return rows[0].id;
+  } finally {
+    await cliente.end();
+  }
+}
+
 /** Borra un socio de prueba (asignaciones y registro) creado por el E2E. */
 export async function limpiarSocioE2E(nombre: string) {
   const cliente = crearCliente();
