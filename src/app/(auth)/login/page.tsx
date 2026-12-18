@@ -100,22 +100,6 @@ export default async function LoginPage() {
 
             <LoginForm />
           </div>
-
-          <div className="mt-5 rounded-xl border border-dashed border-border bg-card/60 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-secondary">
-              Cuentas demo
-            </p>
-            <div className="mt-2 grid gap-1 text-xs text-muted-foreground">
-              <p>
-                Admin: <span className="font-medium text-foreground">admin</span> ·{" "}
-                <span className="font-medium text-foreground">Admin123!</span>
-              </p>
-              <p>
-                Socio: <span className="font-medium text-foreground">socio</span> ·{" "}
-                <span className="font-medium text-foreground">Socio123!</span>
-              </p>
-            </div>
-          </div>
         </div>
       </section>
     </div>

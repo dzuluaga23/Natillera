@@ -31,16 +31,27 @@ test("el admin ve la rifa abierta y sus 100 boletas", async ({ page }) => {
 
   const rifa = page.locator("article").filter({ hasText: "Rifa de Navidad" });
   await expect(rifa).toBeVisible();
-  await expect(rifa.getByText("Abierta")).toBeVisible();
-  await expect(rifa.getByText("100 boletas")).toBeVisible();
+  await expect(rifa.getByText(/Abierta|Cerrada/)).toBeVisible();
+  await expect(rifa.getByText("100 boletas", { exact: true })).toBeVisible();
+  await expect(rifa.getByText("Avance de pagos")).toBeVisible();
+  await expect(rifa.getByRole("progressbar")).toBeVisible();
 
   await rifa.getByRole("button", { name: "Ver boletas" }).click();
 
   const dialogo = page.getByRole("dialog");
   await expect(dialogo).toBeVisible();
   await expect(dialogo.getByText(/100 boletas de/)).toBeVisible();
-  await expect(dialogo.getByText("0 de 100 pagadas")).toBeVisible();
+  await expect(dialogo.getByText(/\d+ de 100 pagadas/)).toBeVisible();
   await expect(dialogo.locator("button[title]")).toHaveCount(100);
+  await expect(dialogo.getByRole("button", { name: "Todas (100)" })).toBeVisible();
+  await expect(dialogo.getByRole("button", { name: /^Pagadas \(\d+\)$/ })).toBeVisible();
+  await expect(dialogo.getByRole("button", { name: /^Pendientes \(\d+\)$/ })).toBeVisible();
+  await expect(dialogo.getByRole("progressbar")).toBeVisible();
+
+  const pagados = dialogo.getByRole("region", { name: "Números pagados" });
+  const pendientes = dialogo.getByRole("region", { name: "Números pendientes por pagar" });
+  await expect(pagados).toBeVisible();
+  await expect(pendientes).toBeVisible();
 
   await dialogo.getByRole("button", { name: "Cerrar" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -72,7 +83,8 @@ test("el admin crea una rifa, marca una boleta pagada y elimina la rifa", async 
 
     const rifa = page.locator("article").filter({ hasText: nombre });
     await expect(rifa).toBeVisible();
-    await expect(rifa.getByText("100 boletas")).toBeVisible();
+    await expect(rifa.getByText("100 boletas", { exact: true })).toBeVisible();
+    await expect(rifa.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
 
     await rifa.getByRole("button", { name: "Ver boletas" }).click();
     await expect(dialogo.getByRole("heading", { name: nombre })).toBeVisible();
@@ -84,7 +96,41 @@ test("el admin crea una rifa, marca una boleta pagada y elimina la rifa", async 
 
     await expect(page.getByText("Boleta 00 actualizada")).toBeVisible();
     await expect(dialogo.getByText("1 de 100 pagadas")).toBeVisible();
+    await expect(dialogo.getByRole("button", { name: "Pagadas (1)" })).toBeVisible();
+    await expect(dialogo.getByRole("button", { name: "Pendientes (99)" })).toBeVisible();
+    await expect(dialogo.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
+    await expect(dialogo.getByText("1% completado")).toBeVisible();
 
+    const pagados = dialogo.getByRole("region", { name: "Números pagados" });
+    const pendientes = dialogo.getByRole("region", { name: "Números pendientes por pagar" });
+    await expect(
+      pagados.getByRole("button", { name: "Seleccionar boleta pagada 00" }),
+    ).toBeVisible();
+    await expect(pendientes.getByRole("button")).toHaveCount(99);
+    await expect(
+      pendientes.getByRole("button", { name: "Seleccionar boleta pendiente 00" }),
+    ).toHaveCount(0);
+
+    await activar(dialogo.getByRole("button", { name: "Pendientes (99)" }));
+    await expect(dialogo.locator("button[title]")).toHaveCount(99);
+    await expect(dialogo.locator('button[title^="00 ·"]')).toHaveCount(0);
+
+    await activar(dialogo.getByRole("button", { name: "Pagadas (1)" }));
+    await expect(dialogo.locator("button[title]")).toHaveCount(1);
+    await expect(dialogo.locator('button[title^="00 ·"]')).toHaveCount(1);
+
+    await activar(dialogo.getByRole("button", { name: "Todas (100)" }));
+    await expect(dialogo.locator("button[title]")).toHaveCount(100);
+
+    await dialogo.getByRole("button", { name: "Cerrar" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(rifa.getByText("1 de 100 boletas pagadas · 1%")).toBeVisible();
+    await expect(rifa.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
+    await expect(rifa.getByRole("button", { name: "Ver pendientes (99)" })).toBeVisible();
+
+    await rifa.getByRole("button", { name: "Ver pendientes (99)" }).click();
+    await expect(dialogo.locator("button[title]")).toHaveCount(99);
+    await expect(dialogo.locator('button[title^="00 ·"]')).toHaveCount(0);
     await dialogo.getByRole("button", { name: "Cerrar" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
 

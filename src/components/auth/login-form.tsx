@@ -66,7 +66,7 @@ export function LoginForm() {
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
-          placeholder="admin"
+          placeholder="Tu usuario"
           aria-invalid={Boolean(form.formState.errors.username)}
           className="h-11 text-base"
           {...form.register("username")}

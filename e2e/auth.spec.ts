@@ -15,6 +15,10 @@ test("redirige al login cuando no hay sesión", async ({ page }) => {
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("heading", { name: "Ingresa a tu cuenta" })).toBeVisible();
+  await expect(page.getByPlaceholder("Tu usuario")).toBeVisible();
+  await expect(page.getByText("Cuentas demo")).toHaveCount(0);
+  await expect(page.getByText("Admin123!")).toHaveCount(0);
+  await expect(page.getByText("Socio123!")).toHaveCount(0);
 });
 
 test("un administrador entra al panel", async ({ page }) => {
